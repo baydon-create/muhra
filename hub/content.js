@@ -12,12 +12,12 @@ function viewHome(v) {
   const waitingMine = S.items.filter(i => i.stage === 'review' && i.owner === me);
   const shown = new Set([...mine, ...(isApprover() ? review : []), ...waitingMine].map(i => i.id));
   const notReady = S.items.filter(i => !shown.has(i.id) && i.publish_date && dayDiff(i.publish_date) >= 0 && dayDiff(i.publish_date) <= 2 && !DONE_STAGES.includes(i.stage));
-  const kpi = (v, l, cls, href) => '<a class="card kpi hk' + (cls ? ' ' + cls : '') + '" href="' + href + '"><div class="l">' + l + '</div><div class="v">' + v + '</div></a>';
+  const kpi = (v, l, cls, href, k) => '<a class="card kpi hk' + (cls ? ' ' + cls : '') + '" href="' + href + '"><span class="ki">' + ic(k, 17) + '</span><div class="v">' + v + '</div><div class="l">' + l + '</div></a>';
   let html = '<div class="kpis k4 homek">' +
-    kpi(mine.length, 'محتوى عليك', '', '#/content') +
-    kpi(openTasksN, 'مهام مفتوحة', '', '#/tasks') +
-    (isApprover() ? kpi(review.length, 'بانتظار موافقتك', review.length ? 'warnk' : '', '#/content') : kpi(waitingMine.length, 'مستني الموافقة', '', '#/content')) +
-    kpi(notReady.length, 'نشر قريب ومش جاهز', notReady.length ? 'badk' : '', '#/calendar') + '</div>';
+    kpi(mine.length, 'محتوى عليك', '', '#/content', 'board') +
+    kpi(openTasksN, 'مهام مفتوحة', 't-info', '#/tasks', 'tasks') +
+    (isApprover() ? kpi(review.length, 'بانتظار موافقتك', review.length ? 'warnk' : 't-ok', '#/content', 'crown') : kpi(waitingMine.length, 'مستني الموافقة', waitingMine.length ? 'warnk' : 't-ok', '#/content', 'crown')) +
+    kpi(notReady.length, 'نشر قريب ومش جاهز', notReady.length ? 'badk' : 't-ok', '#/calendar', 'cal') + '</div>';
   html += (typeof pushBanner === 'function' ? pushBanner() : '');
   html += weekStrip();
   if (isApprover()) {
@@ -49,8 +49,8 @@ function viewHome(v) {
 function weekStrip() {
   const t = today(); let cells = '';
   for (let d = 0; d < 7; d++) {
-    const k = addDays(t, d), n = S.items.filter(i => i.publish_date === k).length, dt = new Date(k + 'T12:00:00');
-    cells += '<div class="wd ' + (n ? '' : 'gap ') + (d === 0 ? 'today' : '') + '" data-day="' + k + '"><div class="d">' + AR_DAYS[dt.getDay()].replace('ال', '') + '</div><div class="n">' + dt.getDate() + '</div><div class="c">' + (n ? n + ' منشور' : 'فاضي') + '</div><div class="pips">' + '<i></i>'.repeat(Math.min(n, 4)) + '</div></div>';
+    const k = addDays(t, d), day = S.items.filter(i => i.publish_date === k), n = day.length, dt = new Date(k + 'T12:00:00');
+    cells += '<div class="wd ' + (n ? '' : 'gap ') + (d === 0 ? 'today' : '') + '" data-day="' + k + '"><div class="d">' + AR_DAYS[dt.getDay()].replace('ال', '') + '</div><div class="n">' + dt.getDate() + '</div><div class="c">' + (n ? n + ' منشور' : 'فاضي') + '</div><div class="pips">' + day.slice(0, 4).map(i => '<i style="background:var(--s-' + (SM[i.stage] ? i.stage : 'idea') + ')"></i>').join('') + '</div></div>';
   }
   return '<div class="week">' + cells + '</div>';
 }
@@ -76,19 +76,20 @@ function viewBoard(v) {
   const f = S.board;
   const wide = window.innerWidth >= 1000;
   const view = wide ? f.view : 'list';
-  const pool = S.items.filter(i => (!f.mine || i.owner === S.me.id || (i.helpers || []).includes(S.me.id)) && (!f.type || i.type === f.type));
+  const pool = S.items.filter(i => (!f.mine || i.owner === S.me.id || (i.helpers || []).includes(S.me.id)) && (!f.type || i.type === f.type) && (!f.src || (f.src === 'shoot' ? !!i.shoot_id : !i.shoot_id)));
   const posted = pool.filter(i => i.stage === 'posted' && inPeriod(i, f.period || 30));
   let html = '<div class="toolbar ptool">' +
     (wide ? '<div class="seg" role="tablist"><button class="' + (view === 'board' ? 'on' : '') + '" data-view="board">' + ic('board') + 'لوحة</button><button class="' + (view === 'list' ? 'on' : '') + '" data-view="list">' + ic('tasks') + 'قائمة</button></div>' : '') +
     '<div class="seg"><button class="' + (f.mine ? '' : 'on') + '" data-mine="0">الكل</button><button class="' + (f.mine ? 'on' : '') + '" data-mine="1">شغلي</button></div>' +
     '<select class="mini" id="typeF"><option value="">كل الأنواع</option>' + Object.entries(TYPES).map(([k, n]) => '<option value="' + k + '"' + (f.type === k ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>' +
+    '<select class="mini" id="srcF" aria-label="المصدر"><option value="">عادي + تصوير</option><option value="regular"' + (f.src === 'regular' ? ' selected' : '') + '>محتوى عادي</option><option value="shoot"' + (f.src === 'shoot' ? ' selected' : '') + '>من خطط التصوير</option></select>' +
     '<span class="muted small ptool-sum">' + pool.filter(i => !DONE_STAGES.includes(i.stage)).length + ' شغال · <span' + (pool.some(isLate) ? ' class="late-n"' : '') + '>' + pool.filter(isLate).length + ' متأخر</span></span></div>';
 
   if (view === 'board') {
     html += '<button class="postedbar" data-golist="posted">' + ic('ads') + '<span>منشور</span><b>' + posted.length + '</b><span class="muted">في آخر ' + (f.period || 30) + ' يوم</span><span class="grow"></span><span class="seeall">عرض في القائمة ←</span></button>';
     html += '<div class="kanban fit">' + BOARD_COLS.map(c => {
       const col = sortCol(pool.filter(i => c.st.includes(i.stage)), c.k);
-      return '<section class="kcol"><h3><span>' + c.n + '</span><span class="kn">' + col.length + '</span></h3><div class="kbody">' +
+      return '<section class="kcol" style="--c:var(--s-' + (c.k === 'ready' ? 'approved' : c.k) + ')"><h3><span>' + c.n + '</span><span class="kn">' + col.length + '</span></h3><div class="kbody">' +
         (col.map(i => ccard(i, { compact: true, noStage: c.k !== 'ready' })).join('') || '<div class="kempty">لا يوجد</div>') + '</div></section>';
     }).join('') + '</div>';
   } else {
@@ -105,7 +106,7 @@ function viewBoard(v) {
     if (!total) html += '<div class="empty">مفيش محتوى هنا</div>';
     else if (wide) {
       html += '<div class="card ptable"><table class="tb"><thead><tr>' + th('title', 'العنوان') + th('stage', 'المرحلة') + th('type', 'النوع') + th('owner', 'المسؤول') + th('date', tab.k === 'posted' ? 'اتنشر' : 'النشر', 'dcol') + '</tr></thead><tbody>' +
-        rows.map(i => '<tr data-open="' + i.id + '"><td class="tt"><bdi>' + esc(i.title) + '</bdi>' + (isLate(i) ? ' <span class="pill late">متأخر</span>' : '') + (i.changes_note && !DONE_STAGES.includes(i.stage) ? ' <span class="pill soon">تعديلات</span>' : '') + '</td><td>' + stageTag(i.stage) + '</td><td class="muted">' + typeIc(i.type) + ' ' + (TYPES[i.type] || '') + '</td><td>' + (i.owner ? '<span class="who">' + av(i.owner) + esc(firstName(i.owner)) + '</span>' : '<span class="muted">—</span>') + '</td><td class="dcol">' + (kf(i) && kf(i) !== '9999' ? fmtShort(kf(i)) : '<span class="muted">—</span>') + '</td></tr>').join('') +
+        rows.map(i => '<tr data-open="' + i.id + '"' + (isLate(i) ? ' class="is-late"' : '') + '><td class="tt"><bdi>' + esc(i.title) + '</bdi>' + (isLate(i) ? ' <span class="pill late">متأخر</span>' : '') + (i.changes_note && !DONE_STAGES.includes(i.stage) ? ' <span class="pill soon">تعديلات</span>' : '') + '</td><td>' + stageTag(i.stage) + '</td><td class="muted">' + typeIc(i.type) + ' ' + (TYPES[i.type] || '') + '</td><td>' + (i.owner ? '<span class="who">' + av(i.owner) + esc(firstName(i.owner)) + '</span>' : '<span class="muted">—</span>') + '</td><td class="dcol">' + (kf(i) && kf(i) !== '9999' ? fmtShort(kf(i)) : '<span class="muted">—</span>') + '</td></tr>').join('') +
         '</tbody></table></div>';
     } else html += '<div class="list">' + rows.map(i => ccard(i)).join('') + '</div>';
     if (total > rows.length) html += '<button class="btn more" id="moreRows">عرض المزيد · ' + (total - rows.length) + ' باقي</button>';
@@ -119,6 +120,7 @@ function viewBoard(v) {
   const pf = $('#periodF'); if (pf) pf.onchange = e => { f.period = +e.target.value; f.limit = 50; renderAll(); };
   const mr = $('#moreRows'); if (mr) mr.onclick = () => { f.limit += 50; renderAll(); };
   $('#typeF').onchange = e => { f.type = e.target.value; f.limit = 50; renderAll(); };
+  $('#srcF').onchange = e => { f.src = e.target.value; f.limit = 50; renderAll(); };
 }
 function sortCol(arr, stage) {
   if (stage === 'posted') return arr.sort((a, b) => (b.posted_at || '').localeCompare(a.posted_at || '')).slice(0, 40);
@@ -135,7 +137,7 @@ function viewCal(v) {
   for (let d = 0; d < 7; d++) {
     const k = addDays(st, d), list = S.items.filter(i => i.publish_date === k), past = dayDiff(k) < 0;
     html += '<div class="card calday ' + (!list.length && !past ? 'gap' : '') + '" id="day-' + k + '"><div class="hd"><b>' + fmtDay(k) + '</b>' + (k === today() ? '<span class="pill okp">النهارده</span>' : '') +
-      publishChips(k) + '<span class="grow"></span>' + (!list.length && !past ? '<span class="small" style="color:var(--bad);font-weight:700">مفيش محتوى</span>' : '') + (past ? '' : '<button class="btn sm" data-addday="' + k + '">+ إضافة</button>') + '</div>' +
+      publishChips(k) + (S.shoots || []).filter(s => s.shoot_date === k && s.stage !== 'done').map(s => '<button class="pill shtag" data-calshoot="' + s.id + '">' + ic('camera', 13) + ' تصوير: ' + esc(s.title) + '</button>').join('') + '<span class="grow"></span>' + (!list.length && !past ? '<span class="small" style="color:var(--bad);font-weight:700">مفيش محتوى</span>' : '') + (past ? '' : '<button class="btn sm" data-addday="' + k + '">+ إضافة</button>') + '</div>' +
       (list.length ? '<div class="bd">' + list.map(i => ccard(i)).join('') + '</div>' : '') + '</div>';
   }
   const unsched = S.items.filter(i => !i.publish_date && !['posted'].includes(i.stage));
@@ -145,6 +147,7 @@ function viewCal(v) {
   $('#nextW').onclick = () => { S.calStart = addDays(st, 7); renderAll(); };
   $('#thisW').onclick = () => { S.calStart = weekStart(today()); renderAll(); };
   v.querySelectorAll('[data-addday]').forEach(b => b.onclick = () => newItem({ publish_date: b.dataset.addday }));
+  v.querySelectorAll('[data-calshoot]').forEach(b => b.onclick = () => openShoot(b.dataset.calshoot));
 }
 
 /* ───────── VIEW: RESEARCH ───────── */
@@ -169,7 +172,7 @@ function viewResearch(v) {
     const isSaved = saved.has(p.permalink);
     return '<div class="card rcard"><div class="img" data-img="' + esc(p.thumb || '') + '"><span class="fmt">' + esc(p.format || '') + '</span>' + (p.er != null ? '<span class="er">' + Number(p.er).toFixed(1) + '%</span>' : '') + '</div>' +
       '<div class="bd"><div class="u">@' + esc(p.username) + '</div><div class="cap">' + esc(p.caption || '') + '</div><div class="st"><span>' + ic('heart') + ' ' + num(p.likes) + '</span><span>' + ic('msg') + ' ' + num(p.comments) + '</span>' + (p.views ? '<span>' + ic('play') + ' ' + num(p.views) + '</span>' : '') + '</div>' +
-      '<div class="row"><a class="btn sm grow" href="' + esc(safeUrl(p.permalink)) + '" target="_blank" rel="noopener">فتح</a><button class="btn sm grow ' + (isSaved ? '' : 'pri') + '" data-save="' + idx + '"' + (isSaved ? ' disabled' : '') + '>' + (isSaved ? 'محفوظ ' + ic('check') : 'حفظ كفكرة') + '</button></div></div></div>';
+      '<div class="row"><a class="btn sm grow" href="' + esc(safeUrl(p.permalink)) + '" target="_blank" rel="noopener">فتح</a><button class="btn sm grow ' + (isSaved ? '' : 'pri') + '" data-save="' + idx + '"' + (isSaved ? ' disabled' : '') + '>' + (isSaved ? 'محفوظ ' + ic('check') : 'حفظ كفكرة') + '</button></div><button class="btn sm ghost" data-toshoot="' + idx + '">' + ic('camera', 14) + ' لخطة تصوير</button></div></div>';
   }).join('') + '</div>';
   html += '<div class="row wrap" style="margin-top:16px"><a class="btn" href="#/intel">Competitor Intel كامل</a><a class="btn" href="#/ads">إعلانات Adlumi</a></div>';
   v.innerHTML = html;
@@ -181,6 +184,10 @@ function viewResearch(v) {
     const p = r.rows[+b.dataset.save]; b.disabled = true;
     await createItem({ title: 'فكرة من @' + p.username + (p.format === 'Reel' ? ' (ريل)' : ''), type: p.format === 'Reel' ? 'reel' : p.format === 'Carousel' ? 'carousel' : 'post', ref_url: p.permalink, ref_thumb: p.thumb, ref_source: '@' + p.username, brief: p.caption ? 'الكابشن الأصلي:\n' + p.caption : null }, { open: false });
     toast('اتحفظت في «فكرة»');
+  });
+  v.querySelectorAll('[data-toshoot]').forEach(b => b.onclick = () => {
+    const p = r.rows[+b.dataset.toshoot];
+    chooseShoot('أضف المرجع لخطة تصوير', async sh => { if (sh && await shootPatch(sh, 'ideas', 'add', { title: 'مرجع من @' + p.username, url: p.permalink, note: (p.caption || '').slice(0, 300) })) toast('اتضاف لأفكار «' + sh.title + '»'); });
   });
   $('#refAdd').onclick = async () => {
     const u = safeUrl($('#refLink').value.trim()); if (!u) return toast('الصق رابط صحيح');
@@ -310,13 +317,14 @@ function renderSheet(it) {
     '<div><label class="lb">المنتج / الكوليكشن</label><input class="inp" data-f="product" value="' + esc(it.product || '') + '" placeholder="مثال: Formal"></div></div>' +
     '</details>' +
     productsBlock(it.product_ids, 'item:' + it.id) +
+    footageBlock(it) +
     stageWorkspace(it) +
     linkedTasksBlock(it) +
     '<div class="sectitle">التعليقات</div><div id="thread"><div class="muted small">…</div></div>' +
     '<div class="linkrow" style="margin-top:8px"><textarea dir="auto" class="inp" id="cText" rows="1" placeholder="اكتب تعليق… (اذكر الشخص بـ @)" style="min-height:44px"></textarea><button class="btn pri" id="cSend">إرسال</button></div>' +
     '<div class="sectitle">السجل</div><div id="acts" class="small"></div>' +
     ((isAdmin() || it.created_by === S.me.id) ? '<div style="margin-top:22px"><button class="btn bad sm" id="archive">أرشفة</button></div>' : '') +
-    '</div><div class="sf" id="actions">' + actionButtons(it) + '</div></div></div>';
+    '</div><div class="sf" id="actions">' + actionButtons(it) + (it.stage === 'idea' && !it.shoot_id ? '<button class="btn" data-act="toshoot">' + ic('camera', 15) + ' لخطة تصوير</button>' : '') + '</div></div></div>';
 
   $('#x').onclick = closeSheet;
   $('#ov').onclick = e => { if (e.target.id === 'ov') closeSheet(); };
@@ -353,6 +361,7 @@ function renderSheet(it) {
     b.classList.toggle('on'); await updateItem(it.id, { platforms: [...p] }, true);
   });
   bindStageWorkspace(it);
+  bindFootage(it);
   bindProductsBlock(root, () => { const sc = $('#sheetRoot .sb'), top = sc ? sc.scrollTop : 0; renderSheet(it); loadThread(it.id); const s2 = $('#sheetRoot .sb'); if (s2) s2.scrollTop = top; });
   if ($('#addFile')) $('#addFile').onclick = () => { const fp = $('#filePick'); fp.value = ''; fp.onchange = () => uploadFiles(it, [...fp.files]); fp.click(); };
   root.querySelectorAll('[data-rmfile]').forEach(b => b.onclick = async e => {
@@ -405,6 +414,7 @@ function bindActions(it) {
     else if (a === 'review') return sendToReview(it);
     else if (a === 'posted') { const u = prompt('رابط البوست (اختياري):', it.post_url || ''); if (u === null) return; await moveStage(it, 'posted', { post_url: safeUrl(u.trim()) || null }); }
     else if (a === 'next') { const nx = STAGES[SI[it.stage] + 1]; if (nx) await moveStage(it, nx.k); }
+    else if (a === 'toshoot') return chooseShoot('أضف الفكرة لخطة تصوير', async sh => { if (sh && await addIdeaCardToShoot(sh, it)) { if (S.openId === it.id) { renderSheet(it); loadThread(it.id); } } });
     if (S.openId === it.id) { renderSheet(it); loadThread(it.id); }
   });
 }
@@ -441,6 +451,8 @@ function actText(a) {
   if (a.action === 'owner') return 'غيّر المسؤول إلى ' + esc(a.note || '');
   if (a.action === 'files') return 'رفع ' + esc(a.note || 'ملفات');
   if (a.action === 'archived') return 'أرشفه';
+  if (a.action === 'shoot') return ic('camera') + esc(a.note || 'من خطة تصوير');
+  if (a.action === 'needs_shoot') return ic('camera') + esc(a.note || 'الفوتيج مش كفاية');
   if (a.action === 'publish') return ic('folder') + esc(a.note || 'تحديث من طابور النشر');
   return esc(a.action);
 }
@@ -467,6 +479,56 @@ function renderAllBg() { const id = S.openId; S.openId = null; renderAll(); S.op
 
 
 /* ───────── LINKS: content ↔ tasks / briefs / ads ───────── */
+/* ───────── FOOTAGE SOURCE ─────────
+   Where the edit's footage comes from: a new shoot, or footage we already have.
+   Old footage was shot for a specific edit, so a card that re-uses it says which footage
+   and what the new edit should look like; if it isn't enough, the editor sends the card
+   back to a shoot plan in one tap (hq_content_needs_shoot). */
+const FOOTAGE = { new_shoot: 'تصوير جديد', existing: 'فوتيج قديم موجود' };
+function footageBlock(it) {
+  const s = it.stage;
+  if (!['shoot', 'edit', 'review'].includes(s) && !it.footage_source) return '';
+  const src = it.footage_source || (it.shoot_id ? 'new_shoot' : '');
+  const sh = it.shoot_id && typeof shootById === 'function' ? shootById(it.shoot_id) : null;
+  let h = '<div class="sectitle">الفوتيج</div><div class="card ftblock"><div class="seg" id="ftSrc">' +
+    Object.entries(FOOTAGE).map(([k, n]) => '<button data-fs="' + k + '" class="' + (src === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+  if (!src && s === 'edit') h += '<div class="alert warn" style="margin:10px 0 0">حدد الفوتيج منين — عشان اللي بيعمل المونتاج يعرف هيشتغل على إيه.</div>';
+  if (src === 'new_shoot') {
+    h += sh ? '<button class="linkbtn" data-ftshoot="' + sh.id + '" style="margin-top:10px">' + ic('camera', 14) + ' من خطة التصوير: ' + esc(sh.title) + '</button>' : '<div class="muted small" style="margin-top:10px">لسه مش مربوط بخطة تصوير.</div>';
+    if (it.footage_note) h += '<div class="alert warn" style="margin:10px 0 0"><b>ناقص:</b> ' + esc(it.footage_note) + '</div>';
+  }
+  if (src === 'existing') {
+    h += '<label class="lb">أنهي فوتيج؟ (من أنهي تصوير، فين على Drive)</label><textarea dir="auto" class="inp" data-f="footage_note" rows="2" placeholder="مثال: خام تصوير الشتاء — فولدر Basic dress، اللقطات من 3 لـ 9">' + esc(it.footage_note || '') + '</textarea>' +
+      '<label class="lb">شكل المونتاج الجديد (مرجع)</label>' + (safeUrl(it.ref_url) ? linkCard(it.ref_url) : '') +
+      '<input class="inp" data-f="ref_url" dir="ltr" style="margin-top:8px" value="' + esc(it.ref_url || '') + '" placeholder="رابط ريل أو بوست بالشكل المطلوب">';
+  }
+  if (['edit', 'review'].includes(s) || (s === 'shoot' && !it.shoot_id)) h += '<button class="btn sm" data-ftneed style="margin-top:12px;width:100%">' + ic('camera', 15) + ' الفوتيج مش كفاية — محتاج تصوير</button>';
+  return h + '</div>';
+}
+function bindFootage(it) {
+  const root = $('#sheetRoot'), rer = () => { const sc = $('#sheetRoot .sb'), top = sc ? sc.scrollTop : 0; renderSheet(it); loadThread(it.id); const s2 = $('#sheetRoot .sb'); if (s2) s2.scrollTop = top; };
+  root.querySelectorAll('[data-fs]').forEach(b => b.onclick = async () => {
+    const v = b.dataset.fs; if (it.footage_source === v) return;
+    if (await updateItem(it.id, { footage_source: v }, true)) { rer(); renderAllBg(); }
+  });
+  const fsh = root.querySelector('[data-ftshoot]'); if (fsh) fsh.onclick = () => { closeSheet(); openShoot(fsh.dataset.ftshoot); };
+  const need = root.querySelector('[data-ftneed]');
+  if (need) need.onclick = () => {
+    const note = prompt('إيه اللي ناقص في الفوتيج؟ (زوايا، لقطات، قطع…)', it.footage_note || '');
+    if (note === null) return;
+    chooseShoot('ابعت الكارت لخطة تصوير', async sh => {
+      if (!sh) return;
+      const { data, error } = await sb.rpc('hq_content_needs_shoot', { p_item: it.id, p_shoot: sh.id, p_note: note.trim() || null });
+      if (error) { console.error(error); return toast(/shoot_not_open/.test(error.message) ? 'خطة التصوير دي مقفولة' : 'تعذر الإرسال — حاول مرة أخرى'); }
+      Object.assign(it, { shoot_id: sh.id, footage_source: 'new_shoot', footage_note: note.trim() || null, stage: (data && data.stage) || it.stage });
+      push([sh.owner, it.created_by], '🎥 كارت محتاج تصوير', it.title + (note.trim() ? ' — ناقص: ' + note.trim() : '') + ' → ' + sh.title);
+      await loadShoots();
+      toast('اتبعت لخطة «' + sh.title + '»');
+      if (S.openId === it.id) { renderSheet(it); loadThread(it.id); }
+      renderAllBg();
+    });
+  };
+}
 function linkedTasksBlock(it) {
   const ts = S.tasks.filter(t => t.content_id === it.id);
   const src = [];
