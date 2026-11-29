@@ -192,8 +192,9 @@ function bindPushBanner(v) {
   bindWebPush(v);
 }
 function pushPill(id) {
-  if (!S.tg || !S.tg[id]) return '';
-  return S.tg[id].linked ? '<span class="pill okp">تليجرام مربوط</span>' : '<span class="pill badp">تليجرام مش مربوط</span>';
+  if (!S.tg) return '';
+  if (!S.tg[id]) loadTgStatus(); // member added after the status loaded: refresh in the background
+  return S.tg[id] && S.tg[id].linked ? '<span class="pill okp">تليجرام مربوط</span>' : '<span class="pill badp">تليجرام مش مربوط</span>';
 }
 async function sendTestPush() {
   toast('بنبعت إشعار تجريبي…');
