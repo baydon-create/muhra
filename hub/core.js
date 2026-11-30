@@ -44,6 +44,7 @@ const ROUTES = [
   { k: 'home', n: 'اليوم', ic: 'home', g: 'work' },
   { k: 'content', n: 'المحتوى', ic: 'board', g: 'work' },
   { k: 'shoots', n: 'التصوير', ic: 'camera', g: 'work' },
+  { k: 'studio', n: 'استوديو مها', ic: 'lock', g: 'work' },
   { k: 'calendar', n: 'التقويم', ic: 'cal', g: 'work' },
   { k: 'products', n: 'المنتجات', ic: 'bag', g: 'work' },
   { k: 'tasks', n: 'المهام', ic: 'tasks', g: 'work' },
@@ -59,6 +60,8 @@ const ROUTES = [
   { k: 'team', n: 'الفريق', ic: 'team', g: 'ops' }
 ];
 const RM = Object.fromEntries(ROUTES.map(r => [r.k, r]));
+/* Maha Studio shows only for its members, or for people a studio post was shared with */
+const routeShown = r => r.k !== 'studio' || (typeof studioVisible === 'function' && studioVisible());
 const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل' };
 const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
 
@@ -161,7 +164,7 @@ function sheet(html, opts = {}) {
   $('#ov').onclick = e => { if (e.target.id === 'ov') (opts.onClose || closeSheet)(); };
   return root;
 }
-function closeSheet() { S.openId = null; S.openTaskId = null; S.openShootId = null; $('#sheetRoot').innerHTML = ''; if (/^#(item|task|shoot)=/.test(location.hash)) history.replaceState(null, '', '#/' + S.route); }
+function closeSheet() { S.openId = null; S.openTaskId = null; S.openShootId = null; S.openStudioId = null; $('#sheetRoot').innerHTML = ''; if (/^#(item|task|shoot|studio)=/.test(location.hash)) history.replaceState(null, '', '#/' + S.route); }
 async function uploadFile(file, folder) {
   const clean = (file.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-60);
   const path = folder + '/' + Date.now().toString(36) + '_' + clean;
@@ -359,6 +362,7 @@ const ICONS = {
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   play: '<path d="M6 4v16l14-8z"/>',
@@ -383,18 +387,19 @@ function badges() {
   b.chat = S.chat.filter(m => m.author !== me && new Date(m.created_at).getTime() > S.chatSeen).length;
   b.briefs = S.briefs.filter(x => (!x.assignees || !x.assignees.length || x.assignees.includes(me)) && dayDiff(x.created_at.slice(0, 10)) >= -1 && x.created_by !== me).length;
   b.ads = (S.ads || []).filter(a => a.status === 'new').length;
+  b.studio = typeof studioBadge === 'function' ? studioBadge() : 0;
   b.shoots = (S.shoots || []).filter(s => s.stage === 'planning' && ((s.submitted_at && !s.approved_at && (isApprover() || isAdmin())) || (s.changes_note && s.owner === me))).length;
   return b;
 }
 const assigneesOf = t => (Array.isArray(t.assigned_to) ? t.assigned_to : [t.assigned_to]).filter(Boolean);
 
 const SUBS = {
-  home: '', content: 'كل الكروت من الفكرة للنشر', shoots: 'خطط التصوير: من الأفكار ليوم التصوير لحد النشر', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
+  home: '', content: 'كل الكروت من الفكرة للنشر', shoots: 'خطط التصوير: من الأفكار ليوم التصوير لحد النشر', studio: 'محتوى صاحبة البراند من غير وش', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
   briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
   tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء'
 };
-const NEW_LBL = { content: 'محتوى جديد', task: 'مهمة جديدة', brief: 'بريف جديد', shoot: 'خطة تصوير' };
+const NEW_LBL = { content: 'محتوى جديد', task: 'مهمة جديدة', brief: 'بريف جديد', shoot: 'خطة تصوير', studio: 'بوست للاستوديو' };
 function renderShell() {
   $('#app').innerHTML =
     '<aside class="side" id="side"></aside>' +
@@ -472,11 +477,11 @@ function renderNav() {
   const b = badges();
   $('#side').innerHTML = '<a class="sbrand" href="#/home"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span>HQ</span></a>' +
     '<button class="sfind" data-sfind="1">' + icon('search', 16) + '<span>بحث</span><kbd>/</kbd></button>' +
-    '<div class="snav">' + Object.entries(GROUPS).map(([g, gn]) => '<div class="sgroup"><div class="sglabel">' + gn + '</div>' + ROUTES.filter(r => r.g === g).map(r => navItem(r, b, 'sitem')).join('') + '</div>').join('') + '</div>' +
+    '<div class="snav">' + Object.entries(GROUPS).map(([g, gn]) => '<div class="sgroup"><div class="sglabel">' + gn + '</div>' + ROUTES.filter(r => r.g === g && routeShown(r)).map(r => navItem(r, b, 'sitem')).join('') + '</div>').join('') + '</div>' +
     '<button class="sfoot" data-go="team">' + av(S.me.id) + '<span class="grow"><b>' + esc(S.me.name) + '</b><small>' + (S.me.role === 'admin' ? 'مدير' : 'عضو') + (S.me.title ? ' · ' + esc(S.me.title) : '') + '</small></span></button>';
   const sf = $('[data-sfind]'); if (sf) sf.onclick = () => openSearch();
   const inMore = !MOBILE_TABS.includes(S.route);
-  const moreCount = ROUTES.filter(r => !MOBILE_TABS.includes(r.k)).reduce((a, r) => a + (b[r.k] || 0), 0);
+  const moreCount = ROUTES.filter(r => !MOBILE_TABS.includes(r.k) && routeShown(r)).reduce((a, r) => a + (b[r.k] || 0), 0);
   $('#nav').innerHTML = MOBILE_TABS.map(k => navItem(RM[k], b, 'tab')).join('') +
     '<button data-more="1" class="tab' + (inMore ? ' on' : '') + '">' + icon(inMore ? RM[S.route].ic : 'more', 22) + '<span>' + (inMore ? RM[S.route].n.split(' ')[0] : 'المزيد') + '</span>' + (moreCount ? '<span class="dot">' + moreCount + '</span>' : '') + '</button>';
   $$('[data-go]', $('#app')).forEach(el => el.onclick = () => go(el.dataset.go));
@@ -485,7 +490,7 @@ function renderNav() {
 function openMoreMenu() {
   const b = badges();
   const root = sheet('<div class="sh"><b class="grow">كل الأقسام</b><button class="btn ghost sm" id="x">' + ic('x') + '</button></div><div class="sb"><div class="menu-grid">' +
-    Object.entries(GROUPS).map(([g, gn]) => '<div class="mg-label">' + gn + '</div>' + ROUTES.filter(r => r.g === g).map(r =>
+    Object.entries(GROUPS).map(([g, gn]) => '<div class="mg-label">' + gn + '</div>' + ROUTES.filter(r => r.g === g && routeShown(r)).map(r =>
       '<button class="mg-item' + (S.route === r.k ? ' on' : '') + '" data-mgo="' + r.k + '">' + icon(r.ic, 24) + '<span>' + r.n + '</span>' + (b[r.k] ? '<i class="dot">' + b[r.k] + '</i>' : '') + '</button>').join('')).join('') +
     '</div></div>');
   $('#x').onclick = closeSheet;
@@ -493,12 +498,14 @@ function openMoreMenu() {
 }
 const FRAME_ROUTES = ['intel', 'ugc', 'tools'];
 function go(route, arg) {
-  if (!RM[route]) route = 'home';
+  if (!RM[route] || !routeShown(RM[route])) route = 'home';
   location.hash = '#/' + route + (arg ? '/' + arg : '');
 }
 function applyHash() {
   const h = location.hash || '';
   let m;
+  const stdeep = h.match(/^#studio=([0-9a-f-]{36})/);
+  if (stdeep) { if (!S._rendered) { S._rendered = true; setRoute('studio'); } if (S.openStudioId !== stdeep[1]) openStudioPost(stdeep[1]); return; }
   const sdeep = h.match(/^#shoot=([0-9a-f-]{36})/);
   if (sdeep) { if (!S._rendered) { S._rendered = true; setRoute('shoots'); } if (S.openShootId !== sdeep[1]) openShoot(sdeep[1]); return; }
   const deep = h.match(/^#(item|task)=([0-9a-f-]{36})/);
@@ -511,12 +518,12 @@ function applyHash() {
   S._rendered = true;
   if (h === '#team') { setRoute('team'); return; }
   m = h.match(/^#\/([a-z]+)(?:\/(.+))?/);
-  setRoute(m && RM[m[1]] ? m[1] : 'home', m && m[2] ? decodeURIComponent(m[2]) : null);
+  setRoute(m && RM[m[1]] && routeShown(RM[m[1]]) ? m[1] : 'home', m && m[2] ? decodeURIComponent(m[2]) : null);
 }
 function setRoute(route, arg) {
   const changed = route !== S.route;
   S.route = route; S.routeArg = arg || null;
-  if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.openShootId = null; }
+  if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.openShootId = null; S.openStudioId = null; }
   document.body.dataset.route = route;
   renderAll();
   if (changed) window.scrollTo(0, 0);
@@ -544,6 +551,7 @@ function renderAll() {
 function fabFor() {
   if (['home', 'content', 'calendar', 'ideas', 'products'].includes(S.route)) return 'content';
   if (S.route === 'shoots') return 'shoot';
+  if (S.route === 'studio' && S.studio && S.studio.ok) return 'studio';
   if (S.route === 'tasks' && isAdmin()) return 'task';
   if (S.route === 'briefs' && canBrief()) return 'brief';
   return null;
@@ -554,6 +562,7 @@ function fabAction() {
   else if (f === 'task') newTask();
   else if (f === 'brief') newBrief();
   else if (f === 'shoot') newShoot();
+  else if (f === 'studio') newStudioPost({});
 }
 const canBrief = () => isApprover() || isAdmin();
 
@@ -622,7 +631,7 @@ sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && S.me) { S.me = null
 async function boot2() {
   renderShell();
   $('#view').innerHTML = '<div class="kpis k4" aria-busy="true" aria-label="جاري التحميل">' + '<div class="card skel-card"><span class="skel" style="width:40%"></span><span class="skel" style="width:70%;height:20px"></span></div>'.repeat(4) + '</div>';
-  await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadAds(), loadProducts(), loadShoots()]);
+  await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadAds(), loadProducts(), loadShoots(), loadStudio()]);
   subscribe();
   if (!S._listeners) {
     S._listeners = true;
