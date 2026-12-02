@@ -186,6 +186,8 @@ function toRow(c: Any, bd: Any) {
 function friendly(e: unknown) {
   if (!(e instanceof GraphError)) return String((e as Error)?.message || e);
   if (e.code === 190) return 'The Meta token has expired or was revoked. Generate a new one and update META_CREATOR_TOKEN.';
+  if (/verify its business|business verification|onboard to creator marketplace/i.test(e.message))
+    return `Meta: Muhra's business is not ready for Creator Marketplace yet. ${e.message.replace(/^\(#\d+\)\s*/, '')}`;
   if ([10, 200, 3].includes(e.code) || /permission/i.test(e.message))
     return `Meta refused the search: ${e.message} The app needs the instagram_creator_marketplace_discovery permission (App Review, Advanced Access).`;
   if ([4, 17, 32, 613].includes(e.code)) return 'Meta rate limit reached. Try again in an hour.';
