@@ -2210,7 +2210,9 @@ document.addEventListener('keydown', e => { if(e.key!=='Enter' || !e.target.matc
 const DF_DEFAULT = { q:'', kw:'', kwMode:'any', tiers:[], fMin:'', fMax:'', erMin:'', vMin:'', scoreMin:'', active:'', lang:'', email:false, country:'eg+', business:false, brand:false, video:false, hideSaved:true, dismissed:false, found:'', sort:'score' };
 function loadDF(){ try{ const r = JSON.parse(localStorage.getItem('ugc.dfilters')); if(r) return { ...DF_DEFAULT, ...r }; }catch(e){} return { ...DF_DEFAULT }; }
 function saveDF(){ try{ localStorage.setItem('ugc.dfilters', JSON.stringify(S.df)); }catch(e){} }
-Object.assign(S, { disc:[], dm:{}, searches:[], df: loadDF(), dfOpen:false, dsearch:{ kind:'user', limit:30, q:'', egypt: (()=>{ try{ return localStorage.getItem('ugc.dsEgypt')!=='0'; }catch(e){ return true; } })() }, discRun:null, discNoToken:false });
+Object.assign(S, { disc:[], dm:{}, searches:[], df: loadDF(), dfOpen:false, dsearch:{ kind:'meta', limit:30, q:'', email:false, verified:false, egypt: (()=>{ try{ return localStorage.getItem('ugc.dsEgypt')!=='0'; }catch(e){ return true; } })() }, discRun:null, discNoToken:false, discNoMeta:false });
+/* Tag a search leaves in ugc_discover.found_by, per source. */
+const searchTag = (kind, q) => kind==='hashtag' ? '#'+q : kind==='meta' ? 'meta:'+q : q;
 /* ---- Country: Instagram has no country field, so it is inferred from public signals ----
    Egypt        = Egyptian place or 🇪🇬 in bio/name/business city/post locations, an Egyptian
                   phone number, or a .eg website.
@@ -2227,6 +2229,8 @@ const FLAG_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
 const EG_PHONE_RE = /(?:\+|00)20[\s-]?1\d|(?<!\d)01[0125][\s-]?\d{3,4}[\s-]?\d{4}(?!\d)/;
 const FOREIGN_PHONE_RE = /(?:\+|00)(?!20)\d{1,3}[\s-]?\d{2,}/;
 function countryOf(x){
+  // Meta's Creator Marketplace states the creator's country; trust it over the guesses below.
+  if(x.metaCountry) return x.metaCountry==='EG' ? { code:'eg', why:['Meta: based in Egypt'] } : { code:'other', why:[`Meta: based in ${x.metaCountry}`] };
   const eg = [], likely = [], other = [];
   const where = [x.bio, x.name, x.category, x.city].filter(Boolean).join(' \n ');
   const locs = (x.locations||[]).filter(Boolean);
@@ -2284,7 +2288,7 @@ function discMetrics(d){
   const hasData = isNum(followers) && posts.length > 0;
   return { posts, followers, er, fer, mv, viewRate, daysSince, perWeek, cpl, bioHits, fitShare, parts, score: hasData ? Math.round(parts.reduce((s,p)=>s+p.w*p.v,0)) : null,
     saved: S.accounts.find(a=>a.username===d.username) || null,
-    country: countryOf({ username:d.username, name:d.full_name, bio:d.biography, category:d.category, city:d.city, website:d.external_url, phone:d.phone,
+    country: countryOf({ metaCountry:d.meta_country, username:d.username, name:d.full_name, bio:d.biography, category:d.category, city:d.city, website:d.external_url, phone:d.phone,
       captions: posts.map(p=>p.caption), locations: posts.map(p=>p.location) }) };
 }
 function recomputeDisc(){ S.dm = {}; for(const d of S.disc) S.dm[d.username] = discMetrics(d); }
@@ -2335,17 +2339,20 @@ function viewUgcDiscover(){
   const recent = [...new Map(S.searches.filter(s=>s.status==='done').map(s=>[s.kind+':'+s.query, s])).values()].slice(0, 8);
   const searchBox = admin ? `<div class="panel dsearch">
     <div class="ds-row">
-      <div class="seg" role="group" aria-label="Search by"><button data-dkind="user" aria-pressed="${ds.kind==='user'}">Keywords</button><button data-dkind="hashtag" aria-pressed="${ds.kind==='hashtag'}">Hashtag</button></div>
-      <input id="dsQ" class="input ds-q" dir="auto" value="${esc(ds.q)}" placeholder="${ds.kind==='user'?'e.g. modest fashion cairo, محجبات, mom blogger egypt':'e.g. modestfashion, ootdegypt, محجبات'}" ${run?'disabled':''}>
+      <div class="seg" role="group" aria-label="Search by"><button data-dkind="meta" aria-pressed="${ds.kind==='meta'}" title="Meta Creator Marketplace — free, official, country from Meta">Meta marketplace</button><button data-dkind="user" aria-pressed="${ds.kind==='user'}" title="Apify keyword search (paid)">Keywords</button><button data-dkind="hashtag" aria-pressed="${ds.kind==='hashtag'}" title="Apify hashtag search (paid)">Hashtag</button></div>
+      <input id="dsQ" class="input ds-q" dir="auto" value="${esc(ds.q)}" placeholder="${ds.kind==='meta'?'e.g. modest fashion, hijab style, mom — or leave empty':ds.kind==='user'?'e.g. modest fashion cairo, محجبات, mom blogger egypt':'e.g. modestfashion, ootdegypt, محجبات'}" ${run?'disabled':''}>
       <select id="dsLimit" class="input ds-lim" aria-label="How many creators">${[20,30,50,100].map(n=>`<option value="${n}" ${ds.limit===n?'selected':''}>${n} creators</option>`).join('')}</select>
-      <button class="btn btn-primary" data-ugc="disc-search" ${run?'disabled':''}>${run?'<span class="spinner"></span> Searching…':'Search Instagram'}</button>
+      <button class="btn btn-primary" data-ugc="disc-search" ${run?'disabled':''}>${run?'<span class="spinner"></span> Searching…':ds.kind==='meta'?'Search Meta':'Search Instagram'}</button>
     </div>
     <div class="ds-eg"><label class="inl"><input type="checkbox" id="dsEgypt" ${ds.egypt?'checked':''}> Egypt only</label>
-      <span class="hint">${ds.kind==='user' ? (ds.egypt ? 'Adds “egypt” (or “مصر” for Arabic) to your words. Instagram has no country search, so hashtags below find Egyptian creators more reliably.' : 'Searches worldwide.') : 'Egyptian hashtags give the most Egyptian results.'}</span>
-      ${ds.egypt ? `<span class="ds-tags">${EG_HASHTAGS.map(t=>`<button class="tog" data-dtag="${esc(t)}">#<bdi dir="${AR_RE.test(t)?'rtl':'ltr'}">${esc(t)}</bdi></button>`).join('')}</span>` : ''}</div>
-    ${run ? `<p class="ds-run"><span class="spinner"></span> Searching Instagram for <b>${esc(run.kind==='hashtag'?'#'+run.query:run.query)}</b> — ${run.stage==='profiles'?'step 2 of 2: reading profiles and recent posts':'step 1 of 2: finding accounts'}. Usually 1–3 minutes; you can keep working.</p>`
-      : `<p class="hint ds-hint">${ds.kind==='user'?'Finds Instagram accounts whose name or bio matches your words.':'Finds creators who recently posted with this hashtag.'} Each search costs about $0.10–0.30 on Apify. ${recent.length?'Recent:':''} ${recent.map(s=>`<button class="tog" data-dre="${esc(s.kind)}|${esc(s.query)}" title="Show creators from this search">${s.kind==='hashtag'?'#':''}<bdi dir="${AR_RE.test(s.query)?'rtl':'ltr'}">${esc(s.query)}</bdi> <small>${fmtInt(s.found)}</small></button>`).join(' ')}</p>`}
-    ${S.discNoToken ? discSetup() : ''}
+      ${ds.kind==='meta' ? `<label class="inl"><input type="checkbox" id="dsEmail" ${ds.email?'checked':''}> Has public email</label><label class="inl"><input type="checkbox" id="dsVerified" ${ds.verified?'checked':''}> Verified</label>` : ''}
+      <span class="hint">${ds.kind==='meta' ? (ds.egypt ? 'Creators Meta lists as based in Egypt.' : 'Searches all countries.') : ds.kind==='user' ? (ds.egypt ? 'Adds “egypt” (or “مصر” for Arabic) to your words. Instagram has no country search, so hashtags below find Egyptian creators more reliably.' : 'Searches worldwide.') : 'Egyptian hashtags give the most Egyptian results.'}</span>
+      ${ds.egypt && ds.kind!=='meta' ? `<span class="ds-tags">${EG_HASHTAGS.map(t=>`<button class="tog" data-dtag="${esc(t)}">#<bdi dir="${AR_RE.test(t)?'rtl':'ltr'}">${esc(t)}</bdi></button>`).join('')}</span>` : ''}</div>
+    ${run && run.kind==='meta' ? `<p class="ds-run"><span class="spinner"></span> Searching Meta's Creator Marketplace for <b>${esc(run.query)}</b> and reading each profile. Usually under a minute.</p>`
+      : run ? `<p class="ds-run"><span class="spinner"></span> Searching Instagram for <b>${esc(run.kind==='hashtag'?'#'+run.query:run.query)}</b> — ${run.stage==='profiles'?'step 2 of 2: reading profiles and recent posts':'step 1 of 2: finding accounts'}. Usually 1–3 minutes; you can keep working.</p>`
+      : `<p class="hint ds-hint">${ds.kind==='meta'?'Finds creators who joined Meta’s Creator Marketplace (public professional accounts with 1,000+ followers, open to brand deals). Free, no Apify needed.':ds.kind==='user'?'Finds Instagram accounts whose name or bio matches your words. Each search costs about $0.10–0.30 on Apify.':'Finds creators who recently posted with this hashtag. Each search costs about $0.10–0.30 on Apify.'} ${recent.length?'Recent:':''} ${recent.map(s=>`<button class="tog" data-dre="${esc(s.kind)}|${esc(s.query)}" title="Show creators from this search">${s.kind==='hashtag'?'#':s.kind==='meta'?'Ⓜ ':''}<bdi dir="${AR_RE.test(s.query)?'rtl':'ltr'}">${esc(s.query)}</bdi> <small>${fmtInt(s.found)}</small></button>`).join(' ')}</p>`}
+    ${S.discNoToken && ds.kind!=='meta' ? discSetup() : ''}
+    ${S.discNoMeta && ds.kind==='meta' ? discMetaSetup() : ''}
   </div>` : '';
   if(!S.disc.length) return head + searchBox + `<div class="panel empty"><h2>Start with a search</h2><p>Try “modest fashion egypt”, “محجبات”, “mom blogger cairo” or a hashtag like #ootdegypt. Every creator found stays here, ready to filter by followers, engagement, views, email and more.</p></div>`;
   const f = S.df;
@@ -2377,6 +2384,13 @@ function viewUgcDiscover(){
       <button class="linkbtn" data-ugc="dreset">Reset filters</button></div>
   </div>
   <div id="discResults">${discResultsHtml()}</div>`;
+}
+function discMetaSetup(){
+  return `<div class="banner wait ds-setup"><b>Connect Meta creator search (one-time):</b>
+    <ol><li>In the Meta app, make sure <code>instagram_creator_marketplace_discovery</code> is approved (App Review → Advanced Access), along with <code>instagram_basic</code>, <code>business_management</code>, <code>pages_show_list</code> and <code>pages_read_engagement</code>.</li>
+    <li>Generate a long-lived token with those permissions for the account that manages Muhra’s Instagram (a System User token in Business Settings never expires).</li>
+    <li>In Supabase, open <b>Edge Functions → Secrets</b> and add <code>META_CREATOR_TOKEN</code>. Optionally add <code>META_IG_USER_ID</code> (Muhra’s Instagram business account id).</li>
+    <li>Come back and press <b>Search</b>.</li></ol></div>`;
 }
 function discSetup(){
   return `<div class="banner wait ds-setup"><b>Connect creator search (one-time, about 5 minutes):</b>
@@ -2462,6 +2476,7 @@ async function discInvoke(body){
 async function discSearch(){
   const q = ($('dsQ').value || '').trim();
   S.dsearch.q = q; S.dsearch.limit = Number($('dsLimit').value) || 30;
+  if(S.dsearch.kind==='meta') return discSearchMeta(q);
   if(q.length < 2){ toast('Type what you are looking for first.'); return; }
   try{
     // Instagram's account search has no country option; adding the country word biases it to Egypt.
@@ -2474,6 +2489,26 @@ async function discSearch(){
     if(e.code==='no_token'){ S.discNoToken = true; render(); return; }
     toast(e.message || 'Search failed.');
   }
+}
+async function discSearchMeta(q){
+  const ds = S.dsearch;
+  const countries = ds.egypt ? ['EG'] : [];
+  const label = [q || 'all', countries.length ? `(${countries.join(',')})` : ''].filter(Boolean).join(' ');
+  S.discRun = { kind:'meta', query: label, stage:'search' }; render();
+  try{
+    const { data, error } = await sb.functions.invoke('ugc-discover-meta', { body:{ action:'search', query:q, limit:ds.limit, countries, email:ds.email, verified:ds.verified } });
+    if(error){
+      let msg = error.message, code = null;
+      try{ const j = await error.context.json(); msg = j.error || msg; code = j.code || null; }catch(e){}
+      if(code==='no_meta'){ S.discRun = null; S.discNoMeta = true; render(); return; }
+      throw new Error(msg);
+    }
+    S.discNoMeta = false; S.discRun = null;
+    await loadDisc();
+    S.df = { ...S.df, found: data.tag }; saveDF();
+    toast(`Found ${fmtInt(data.found||0)} creator${data.found===1?'':'s'} on Meta's marketplace.${data.note?' '+data.note:''}`, data.note ? 8000 : 5000);
+    render();
+  }catch(e){ S.discRun = null; toast(e.message || 'Search failed.', 8000); render(); }
 }
 async function pollDisc(){
   const run = S.discRun; if(!run || pollDisc._on) return;
@@ -2531,11 +2566,12 @@ function bindDisc(){
   document.querySelectorAll('[data-df]').forEach(b=>b.onclick=()=>{ const k = b.dataset.df; f[k] = !f[k]; b.setAttribute('aria-pressed', f[k]); upd(); });
   document.querySelectorAll('[data-dtier]').forEach(b=>b.onclick=()=>{ const k = b.dataset.dtier; f.tiers = f.tiers.includes(k) ? f.tiers.filter(x=>x!==k) : [...f.tiers, k]; b.setAttribute('aria-pressed', f.tiers.includes(k)); upd(); });
   document.querySelectorAll('[data-dkind]').forEach(b=>b.onclick=()=>{ S.dsearch.kind = b.dataset.dkind; const q = $('dsQ'); if(q) S.dsearch.q = q.value; render(); });
-  document.querySelectorAll('[data-dre]').forEach(b=>b.onclick=()=>{ const [k, q] = b.dataset.dre.split('|'); f.found = (k==='hashtag'?'#':'')+q; saveDF(); render(); });
+  document.querySelectorAll('[data-dre]').forEach(b=>b.onclick=()=>{ const [k, q] = b.dataset.dre.split('|'); f.found = searchTag(k, q); saveDF(); render(); });
   const q = $('dsQ'); if(q){ q.oninput = () => { S.dsearch.q = q.value; }; q.onkeydown = (e) => { if(e.key==='Enter') discSearch(); }; }
   const eg = $('dsEgypt'); if(eg) eg.onchange = () => { S.dsearch.egypt = eg.checked; try{ localStorage.setItem('ugc.dsEgypt', eg.checked ? '1' : '0'); }catch(e){} if(q) S.dsearch.q = q.value; render(); };
   document.querySelectorAll('[data-dtag]').forEach(b=>b.onclick=()=>{ S.dsearch.kind = 'hashtag'; S.dsearch.q = b.dataset.dtag; render(); const i = $('dsQ'); if(i) i.focus(); });
   const lim = $('dsLimit'); if(lim) lim.onchange = () => { S.dsearch.limit = Number(lim.value); };
+  for(const [id, k] of [['dsEmail','email'],['dsVerified','verified']]){ const el = $(id); if(el) el.onchange = () => { S.dsearch[k] = el.checked; }; }
 }
 function exportDiscCsv(){
   const rows = discFiltered();
