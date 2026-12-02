@@ -2339,18 +2339,18 @@ function viewUgcDiscover(){
   const recent = [...new Map(S.searches.filter(s=>s.status==='done').map(s=>[s.kind+':'+s.query, s])).values()].slice(0, 8);
   const searchBox = admin ? `<div class="panel dsearch">
     <div class="ds-row">
-      <div class="seg" role="group" aria-label="Search by"><button data-dkind="meta" aria-pressed="${ds.kind==='meta'}" title="Meta Creator Marketplace — free, official, country from Meta">Meta marketplace</button><button data-dkind="user" aria-pressed="${ds.kind==='user'}" title="Apify keyword search (paid)">Keywords</button><button data-dkind="hashtag" aria-pressed="${ds.kind==='hashtag'}" title="Apify hashtag search (paid)">Hashtag</button></div>
-      <input id="dsQ" class="input ds-q" dir="auto" value="${esc(ds.q)}" placeholder="${ds.kind==='meta'?'e.g. modest fashion, hijab style, mom — or leave empty':ds.kind==='user'?'e.g. modest fashion cairo, محجبات, mom blogger egypt':'e.g. modestfashion, ootdegypt, محجبات'}" ${run?'disabled':''}>
+      <div class="seg" role="group" aria-label="Search by"><button data-dkind="meta" aria-pressed="${ds.kind==='meta'}" title="${L('Meta Creator Marketplace — free, official, country from Meta','سوق الكريتورز من Meta — مجاني ورسمي، والبلد من Meta نفسها')}">${L('Meta marketplace','سوق Meta')}</button><button data-dkind="user" aria-pressed="${ds.kind==='user'}" title="${L('Apify keyword search (paid)','بحث بالكلمات عن طريق Apify (بفلوس)')}">Keywords</button><button data-dkind="hashtag" aria-pressed="${ds.kind==='hashtag'}" title="${L('Apify hashtag search (paid)','بحث بالهاشتاج عن طريق Apify (بفلوس)')}">Hashtag</button></div>
+      <input id="dsQ" class="input ds-q" dir="auto" value="${esc(ds.q)}" placeholder="${ds.kind==='meta'?L('e.g. modest fashion, hijab style, mom — or leave empty','مثلًا: modest fashion، ستايل محجبات، mom — أو سيبه فاضي'):ds.kind==='user'?'e.g. modest fashion cairo, محجبات, mom blogger egypt':'e.g. modestfashion, ootdegypt, محجبات'}" ${run?'disabled':''}>
       <select id="dsLimit" class="input ds-lim" aria-label="How many creators">${[20,30,50,100].map(n=>`<option value="${n}" ${ds.limit===n?'selected':''}>${n} creators</option>`).join('')}</select>
-      <button class="btn btn-primary" data-ugc="disc-search" ${run?'disabled':''}>${run?'<span class="spinner"></span> Searching…':ds.kind==='meta'?'Search Meta':'Search Instagram'}</button>
+      <button class="btn btn-primary" data-ugc="disc-search" ${run?'disabled':''}>${run?'<span class="spinner"></span> '+L('Searching…','بندوّر…'):ds.kind==='meta'?L('Search Meta','بحث في Meta'):'Search Instagram'}</button>
     </div>
     <div class="ds-eg"><label class="inl"><input type="checkbox" id="dsEgypt" ${ds.egypt?'checked':''}> Egypt only</label>
-      ${ds.kind==='meta' ? `<label class="inl"><input type="checkbox" id="dsEmail" ${ds.email?'checked':''}> Has public email</label><label class="inl"><input type="checkbox" id="dsVerified" ${ds.verified?'checked':''}> Verified</label>` : ''}
-      <span class="hint">${ds.kind==='meta' ? (ds.egypt ? 'Creators Meta lists as based in Egypt.' : 'Searches all countries.') : ds.kind==='user' ? (ds.egypt ? 'Adds “egypt” (or “مصر” for Arabic) to your words. Instagram has no country search, so hashtags below find Egyptian creators more reliably.' : 'Searches worldwide.') : 'Egyptian hashtags give the most Egyptian results.'}</span>
+      ${ds.kind==='meta' ? `<label class="inl"><input type="checkbox" id="dsEmail" ${ds.email?'checked':''}> ${L('Has public email','عنده إيميل ظاهر')}</label><label class="inl"><input type="checkbox" id="dsVerified" ${ds.verified?'checked':''}> ${L('Verified','موثّق')}</label>` : ''}
+      <span class="hint">${ds.kind==='meta' ? (ds.egypt ? L('Creators Meta lists as based in Egypt.','الكريتورز اللي Meta مسجّلاهم إنهم في مصر.') : L('Searches all countries.','بيدوّر في كل البلاد.')) : ds.kind==='user' ? (ds.egypt ? 'Adds “egypt” (or “مصر” for Arabic) to your words. Instagram has no country search, so hashtags below find Egyptian creators more reliably.' : 'Searches worldwide.') : 'Egyptian hashtags give the most Egyptian results.'}</span>
       ${ds.egypt && ds.kind!=='meta' ? `<span class="ds-tags">${EG_HASHTAGS.map(t=>`<button class="tog" data-dtag="${esc(t)}">#<bdi dir="${AR_RE.test(t)?'rtl':'ltr'}">${esc(t)}</bdi></button>`).join('')}</span>` : ''}</div>
-    ${run && run.kind==='meta' ? `<p class="ds-run"><span class="spinner"></span> Searching Meta's Creator Marketplace for <b>${esc(run.query)}</b> and reading each profile. Usually under a minute.</p>`
+    ${run && run.kind==='meta' ? `<p class="ds-run"><span class="spinner"></span> ${L('Searching Meta’s Creator Marketplace for','بندوّر في سوق الكريتورز من Meta على')} <b><bdi>${esc(run.query)}</bdi></b> ${L('and reading each profile. Usually under a minute.','وبنقرا كل بروفايل. غالبًا أقل من دقيقة.')}</p>`
       : run ? `<p class="ds-run"><span class="spinner"></span> Searching Instagram for <b>${esc(run.kind==='hashtag'?'#'+run.query:run.query)}</b> — ${run.stage==='profiles'?'step 2 of 2: reading profiles and recent posts':'step 1 of 2: finding accounts'}. Usually 1–3 minutes; you can keep working.</p>`
-      : `<p class="hint ds-hint">${ds.kind==='meta'?'Finds creators who joined Meta’s Creator Marketplace (public professional accounts with 1,000+ followers, open to brand deals). Free, no Apify needed.':ds.kind==='user'?'Finds Instagram accounts whose name or bio matches your words. Each search costs about $0.10–0.30 on Apify.':'Finds creators who recently posted with this hashtag. Each search costs about $0.10–0.30 on Apify.'} ${recent.length?'Recent:':''} ${recent.map(s=>`<button class="tog" data-dre="${esc(s.kind)}|${esc(s.query)}" title="Show creators from this search">${s.kind==='hashtag'?'#':s.kind==='meta'?'Ⓜ ':''}<bdi dir="${AR_RE.test(s.query)?'rtl':'ltr'}">${esc(s.query)}</bdi> <small>${fmtInt(s.found)}</small></button>`).join(' ')}</p>`}
+      : `<p class="hint ds-hint">${ds.kind==='meta'?L('Finds creators who joined Meta’s Creator Marketplace (public professional accounts with 1,000+ followers, open to brand deals). Free, no Apify needed.','بيجيب الكريتورز اللي انضموا لسوق الكريتورز من Meta (حسابات احترافية عامة فيها 1,000 متابع أو أكتر ومفتوحة لتعاونات البراندات). مجاني ومش محتاج Apify.'):ds.kind==='user'?L('Finds Instagram accounts whose name or bio matches your words. Each search costs about $0.10–0.30 on Apify.','بيدوّر على حسابات إنستجرام اسمها أو البايو بتاعها فيه كلماتك. كل بحث بيكلف حوالي ‎$0.10–0.30 على Apify.'):L('Finds creators who recently posted with this hashtag. Each search costs about $0.10–0.30 on Apify.','بيجيب الكريتورز اللي نشروا مؤخرًا بالهاشتاج ده. كل بحث بيكلف حوالي ‎$0.10–0.30 على Apify.')} ${recent.length?L('Recent:','الأحدث:'):''} ${recent.map(s=>`<button class="tog" data-dre="${esc(s.kind)}|${esc(s.query)}" title="Show creators from this search">${s.kind==='hashtag'?'#':s.kind==='meta'?'Ⓜ ':''}<bdi dir="${AR_RE.test(s.query)?'rtl':'ltr'}">${esc(s.query)}</bdi> <small>${fmtInt(s.found)}</small></button>`).join(' ')}</p>`}
     ${S.discNoToken && ds.kind!=='meta' ? discSetup() : ''}
     ${S.discNoMeta && ds.kind==='meta' ? discMetaSetup() : ''}
   </div>` : '';
@@ -2386,11 +2386,15 @@ function viewUgcDiscover(){
   <div id="discResults">${discResultsHtml()}</div>`;
 }
 function discMetaSetup(){
-  return `<div class="banner wait ds-setup"><b>Connect Meta creator search (one-time):</b>
-    <ol><li>In the Meta app, make sure <code>instagram_creator_marketplace_discovery</code> is approved (App Review → Advanced Access), along with <code>instagram_basic</code>, <code>business_management</code>, <code>pages_show_list</code> and <code>pages_read_engagement</code>.</li>
-    <li>Generate a long-lived token with those permissions for the account that manages Muhra’s Instagram (a System User token in Business Settings never expires).</li>
-    <li>In Supabase, open <b>Edge Functions → Secrets</b> and add <code>META_CREATOR_TOKEN</code>. Optionally add <code>META_IG_USER_ID</code> (Muhra’s Instagram business account id).</li>
-    <li>Come back and press <b>Search</b>.</li></ol></div>`;
+  const perms = '<code>instagram_basic</code>, <code>business_management</code>, <code>pages_show_list</code>, <code>pages_read_engagement</code>';
+  return `<div class="banner wait ds-setup"><b>${L('Connect Meta creator search (one-time):','ربط البحث عن الكريتورز في Meta (مرة واحدة بس):')}</b>
+    <ol><li>${L(`In the Meta app, make sure <code>instagram_creator_marketplace_discovery</code> is approved (App Review → Advanced Access), along with ${perms}.`,
+                `في تطبيق Meta، اتأكد إن صلاحية <code>instagram_creator_marketplace_discovery</code> متوافق عليها (App Review ← Advanced Access)، ومعاها ${perms}.`)}</li>
+    <li>${L('Generate a long-lived token with those permissions for the account that manages Muhra’s Instagram (a System User token in Business Settings never expires).',
+            'اعمل توكن طويل المدة بالصلاحيات دي للحساب اللي بيدير إنستجرام Muhra (توكن System User من Business Settings مبيخلصش).')}</li>
+    <li>${L('In Supabase, open <b>Edge Functions → Secrets</b> and add <code>META_CREATOR_TOKEN</code>. Optionally add <code>META_IG_USER_ID</code> (Muhra’s Instagram business account id).',
+            'في Supabase، افتح <b>Edge Functions ← Secrets</b> وضيف <code>META_CREATOR_TOKEN</code>. وممكن كمان تضيف <code>META_IG_USER_ID</code> (رقم حساب إنستجرام البيزنس بتاع Muhra).')}</li>
+    <li>${L('Come back and press <b>Search Meta</b>.','ارجع هنا ودوس <b>بحث في Meta</b>.')}</li></ol></div>`;
 }
 function discSetup(){
   return `<div class="banner wait ds-setup"><b>Connect creator search (one-time, about 5 minutes):</b>
@@ -2490,6 +2494,11 @@ async function discSearch(){
     toast(e.message || 'Search failed.');
   }
 }
+// Notes come from the Edge Function in English; show them in Arabic in the hub.
+const META_NOTE_AR = { 'Meta did not accept keywords, so results are filtered by country and options only.':'Meta مقبلتش الكلمات المفتاحية، فالنتايج متفلترة بالبلد والاختيارات بس.',
+  'Meta ignored the “has public contact email” filter.':'Meta تجاهلت فلتر «عنده إيميل ظاهر».', 'Meta ignored the “verified account” filter.':'Meta تجاهلت فلتر «موثّق».',
+  'Meta ignored the “creator language” filter.':'Meta تجاهلت فلتر «لغة الكريتور».' };
+const metaNote = (n) => EMBED ? n.split(/(?<=\.) /).map(x=>META_NOTE_AR[x]||x).join(' ') : n;
 async function discSearchMeta(q){
   const ds = S.dsearch;
   const countries = ds.egypt ? ['EG'] : [];
@@ -2506,9 +2515,9 @@ async function discSearchMeta(q){
     S.discNoMeta = false; S.discRun = null;
     await loadDisc();
     S.df = { ...S.df, found: data.tag }; saveDF();
-    toast(`Found ${fmtInt(data.found||0)} creator${data.found===1?'':'s'} on Meta's marketplace.${data.note?' '+data.note:''}`, data.note ? 8000 : 5000);
+    toast(L(`Found ${fmtInt(data.found||0)} creator${data.found===1?'':'s'} on Meta's marketplace.`, `لقينا ${fmtInt(data.found||0)} كريتور في سوق Meta.`) + (data.note ? ' ' + metaNote(data.note) : ''), data.note ? 8000 : 5000);
     render();
-  }catch(e){ S.discRun = null; toast(e.message || 'Search failed.', 8000); render(); }
+  }catch(e){ S.discRun = null; toast(e.message || L('Search failed.','البحث فشل.'), 8000); render(); }
 }
 async function pollDisc(){
   const run = S.discRun; if(!run || pollDisc._on) return;
