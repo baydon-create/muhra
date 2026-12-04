@@ -125,10 +125,58 @@ function richText(text) {
   }).join('');
 }
 function mentionsIn(text) {
-  const out = [];
-  S.team.forEach(m => { const f = firstName(m.id); if (text.includes('@' + f) || text.includes('@' + m.name) || text.toLowerCase().includes('@' + m.id)) out.push(m.id); });
+  const out = [], low = String(text || '').toLowerCase();
+  S.team.forEach(m => { const f = firstName(m.id).toLowerCase(); if (low.includes('@' + f) || low.includes('@' + m.name.toLowerCase()) || low.includes('@' + m.id)) out.push(m.id); });
   return out;
 }
+/* The @ list: typing @ in any comment or chat box shows the team; tapping a name writes @Name. */
+function attachMentions(ta) {
+  if (!ta || ta._mentions) return; ta._mentions = true;
+  let box = null, start = -1, sel = 0, list = [];
+  const close = () => { if (box) box.remove(); box = null; start = -1; };
+  const pick = m => {
+    const end = ta.selectionStart, ins = '@' + firstName(m.id) + ' ';
+    ta.value = ta.value.slice(0, start) + ins + ta.value.slice(end);
+    const pos = start + ins.length; close(); ta.focus(); ta.setSelectionRange(pos, pos);
+  };
+  const draw = () => {
+    if (!box) { box = document.createElement('div'); box.className = 'mpop'; box.setAttribute('role', 'listbox'); document.body.appendChild(box); }
+    box.innerHTML = list.map((m, i) => '<button type="button" role="option" class="' + (i === sel ? 'on' : '') + '" data-i="' + i + '">' + av(m.id) + '<span><b>' + esc(firstName(m.id)) + '</b><small>' + esc(m.name) + '</small></span></button>').join('');
+    box.querySelectorAll('button').forEach(b => {
+      b.addEventListener('mousedown', e => e.preventDefault());           // keep the keyboard open
+      b.addEventListener('click', () => pick(list[+b.dataset.i]));
+    });
+    const r = ta.getBoundingClientRect();
+    box.style.width = Math.min(Math.max(r.width, 200), 300) + 'px';
+    box.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+    box.style.bottom = Math.max(8, window.innerHeight - r.top + 6) + 'px';  // above the box, clear of the phone keyboard
+  };
+  const update = () => {
+    const caret = ta.selectionStart, mt = ta.value.slice(0, caret).match(/(^|\s)@([\p{L}\w]*)$/u);
+    if (!mt) return close();
+    const q = mt[2].toLowerCase();
+    start = caret - mt[2].length - 1;
+    list = S.team.filter(m => m.id !== S.me.id && (!q || m.id.startsWith(q) || firstName(m.id).toLowerCase().startsWith(q) || m.name.toLowerCase().includes(q)));
+    if (!list.length) return close();
+    sel = Math.min(sel, list.length - 1); draw();
+  };
+  ta.addEventListener('input', () => { sel = 0; update(); });
+  ta.addEventListener('click', update);
+  ta.addEventListener('keydown', e => {
+    if (!box) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { sel = (sel + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length; draw(); }
+    else if (e.key === 'Enter' || e.key === 'Tab') pick(list[sel]);
+    else if (e.key === 'Escape') close();
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();            // the list gets Enter, not «send»
+  }, true);
+  ta.addEventListener('blur', () => setTimeout(close, 150));
+  window.addEventListener('scroll', close, true);
+}
+document.addEventListener('focusin', e => {
+  const t = e.target;
+  if (t && t.tagName === 'TEXTAREA' && (t.id === 'cText' || t.id === 'chText' || t.closest('.composer') || t.hasAttribute('data-mentions'))) attachMentions(t);
+});
 /* Stage tag: the pipeline step (1–5), with its sub-state for review / ready / scheduled / posted. Colours: --s-idea … --s-posted in hub.css. */
 function stageTag(k) {
   const s = SM[k] || STAGES[0], st = typeof stepOf === 'function' ? stepOf(s.k) : s.k, i = typeof STEP_I !== 'undefined' ? STEP_I[st] : SI[s.k];

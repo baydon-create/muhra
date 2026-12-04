@@ -258,8 +258,10 @@ async function sendComment(it) {
   $('#cSend').disabled = false;
   if (error) return toast('لم يتم الإرسال');
   ta.value = '';
-  const mentioned = S.team.filter(m => text.includes('@' + firstName(m.id)) || text.includes('@' + m.name)).map(m => m.id);
-  push([it.owner, ...(it.helpers || []), ...mentioned], '💬 ' + firstName(S.me.id) + ' على «' + it.title + '»', text.slice(0, 120));
+  // people named with @ get their own «ذكرك» notification; the card's team gets the comment
+  const mentioned = mentionsIn(text).filter(id => id !== S.me.id);
+  if (mentioned.length) push(mentioned, '📣 ' + firstName(S.me.id) + ' ذكرك في «' + it.title + '»', text.slice(0, 160));
+  push([it.owner, ...(it.helpers || [])].filter(id => !mentioned.includes(id)), '💬 ' + firstName(S.me.id) + ' على «' + it.title + '»', text.slice(0, 120));
   loadThread(it.id);
 }
 function refreshSheetLive() {
