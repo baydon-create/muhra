@@ -42,9 +42,7 @@ const AR_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأرب
 /* Every screen of the hub. group decides where it sits in the menu. */
 const ROUTES = [
   { k: 'home', n: 'اليوم', ic: 'home', g: 'work' },
-  { k: 'content', n: 'المحتوى', ic: 'board', g: 'work' },
-  { k: 'shoots', n: 'التصوير', ic: 'camera', g: 'work' },
-  { k: 'studio', n: 'استوديو مها', ic: 'lock', g: 'work' },
+  { k: 'content', n: 'خط الإنتاج', ic: 'board', g: 'work' },
   { k: 'calendar', n: 'التقويم', ic: 'cal', g: 'work' },
   { k: 'products', n: 'المنتجات', ic: 'bag', g: 'work' },
   { k: 'tasks', n: 'المهام', ic: 'tasks', g: 'work' },
@@ -60,8 +58,7 @@ const ROUTES = [
   { k: 'team', n: 'الفريق', ic: 'team', g: 'ops' }
 ];
 const RM = Object.fromEntries(ROUTES.map(r => [r.k, r]));
-/* Maha Studio shows only for its members, or for people a studio post was shared with */
-const routeShown = r => r.k !== 'studio' || (typeof studioVisible === 'function' && studioVisible());
+const routeShown = r => !!r;
 const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل' };
 const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
 
@@ -132,8 +129,12 @@ function mentionsIn(text) {
   S.team.forEach(m => { const f = firstName(m.id); if (text.includes('@' + f) || text.includes('@' + m.name) || text.toLowerCase().includes('@' + m.id)) out.push(m.id); });
   return out;
 }
-/* Stage tag: each stage has its own colour token (--s-idea … --s-posted in hub.css). */
-function stageTag(k) { const s = SM[k] || STAGES[0], i = SI[s.k]; return '<span class="stage-tag" style="--c:var(--s-' + s.k + ')" title="' + s.n + ' · ' + (i + 1) + '/' + STAGES.length + '">' + s.n + '</span>'; }
+/* Stage tag: the pipeline step (1–5), with its sub-state for review / ready / scheduled / posted. Colours: --s-idea … --s-posted in hub.css. */
+function stageTag(k) {
+  const s = SM[k] || STAGES[0], st = typeof stepOf === 'function' ? stepOf(s.k) : s.k, i = typeof STEP_I !== 'undefined' ? STEP_I[st] : SI[s.k];
+  const label = (typeof SUBSTATE !== 'undefined' && SUBSTATE[s.k]) || (typeof stepName === 'function' ? stepName(st) : s.n);
+  return '<span class="stage-tag" style="--c:var(--s-' + s.k + ')" title="خطوة ' + (i + 1) + ' من 5">' + (i + 1) + ' · ' + label + '</span>';
+}
 function dueInfo(it) {
   if (DONE_STAGES.includes(it.stage)) return '';
   const out = [];
@@ -154,8 +155,7 @@ function ccard(it, opts = {}) {
     '<span class="pill">' + typeIc(it.type) + ' ' + (TYPES[it.type] || it.type) + '</span>' + dueInfo(it) +
     (it.changes_note && it.stage === 'edit' ? '<span class="pill late">تعديلات</span>' : '') +
     (it.footage_source === 'existing' && !DONE_STAGES.includes(it.stage) ? '<span class="pill" title="مونتاج من فوتيج قديم">' + ic('film', 13) + ' فوتيج قديم</span>' : '') +
-    (it.footage_source === 'new_shoot' && it.footage_note && it.stage === 'shoot' ? '<span class="pill soon" title="' + esc(it.footage_note) + '">' + ic('camera', 13) + ' محتاج تصوير</span>' : '') +
-    (it.shoot_id && typeof shootById === 'function' && shootById(it.shoot_id) ? '<span class="pill shtag" title="من خطة تصوير">' + ic('camera', 13) + ' ' + esc(shootById(it.shoot_id).title) + '</span>' : '') +
+    (opts.compact || typeof cardFlags !== 'function' ? '' : cardFlags(it)) +
     '</div>' + (opts.extra || '') + '</div>' + (it.owner ? av(it.owner) : '') + '</div>';
 }
 function sheet(html, opts = {}) {
@@ -164,7 +164,7 @@ function sheet(html, opts = {}) {
   $('#ov').onclick = e => { if (e.target.id === 'ov') (opts.onClose || closeSheet)(); };
   return root;
 }
-function closeSheet() { S.openId = null; S.openTaskId = null; S.openShootId = null; S.openStudioId = null; $('#sheetRoot').innerHTML = ''; if (/^#(item|task|shoot|studio)=/.test(location.hash)) history.replaceState(null, '', '#/' + S.route); }
+function closeSheet() { S.openId = null; S.openTaskId = null; S.revising = null; $('#sheetRoot').innerHTML = ''; if (/^#(item|task|shoot|studio)=/.test(location.hash)) history.replaceState(null, '', '#/' + S.route); }
 async function uploadFile(file, folder) {
   const clean = (file.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-60);
   const path = folder + '/' + Date.now().toString(36) + '_' + clean;
@@ -227,29 +227,12 @@ async function push(ids, title, body) {
   const { error } = await sb.functions.invoke('send-push', { body: { external_ids: ids, title, body, url: location.origin + location.pathname + (location.hash || '') } });
   if (error) console.warn('push failed', error);
 }
-/* Move a content card to another stage: saves, logs the activity and notifies the right people. */
-async function moveStage(it, to, opts = {}) {
-  const from = it.stage; if (from === to && !opts.force) return;
-  const patch = { stage: to };
-  if (to === 'approved') { patch.approved_by = S.me.id; patch.approved_at = new Date().toISOString(); patch.changes_note = null; }
-  if (opts.changes) { patch.changes_note = opts.changes; }
-  if (to === 'review') patch.changes_note = null;
-  if (opts.post_url !== undefined) patch.post_url = opts.post_url;
-  if (!(await updateItem(it.id, patch, true))) return;
-  await logAct(it.id, opts.changes ? 'changes' : 'stage', from, to, opts.changes || null);
-  const team = [it.owner, ...(it.helpers || [])];
-  if (to === 'review') push(approverIds(), '👀 محتوى للمراجعة', it.title);
-  else if (to === 'approved') push(team, '✅ تمت الموافقة', it.title);
-  else if (opts.changes) push(team, '✏️ مطلوب تعديلات', it.title + ' — ' + opts.changes);
-  else if (to === 'posted') push([...team, ...approverIds()], '📣 تم النشر', it.title);
-  else push(team, SM[to].n, it.title);
-  toast(opts.changes ? 'تم إرسال طلب التعديل' : 'اتنقل إلى «' + SM[to].n + '»');
-  renderAll();
-}
+/* Cards move between steps only through the step functions in pipeline.js (completeStep, approveItem, …). */
 async function updateItem(id, patch, silent) {
-  const it = S.items.find(x => x.id === id); if (it) Object.assign(it, patch);
+  const it = S.items.find(x => x.id === id), prev = it ? Object.fromEntries(Object.keys(patch).map(k => [k, it[k]])) : null;
+  if (it) Object.assign(it, patch);
   const { error } = await sb.from('hq_content').update(patch).eq('id', id);
-  if (error) { toast('لم يتم الحفظ — حاول مرة أخرى'); console.error(error); return false; }
+  if (error) { if (it) Object.assign(it, prev); toast(typeof stepErr === 'function' ? stepErr(error) : 'لم يتم الحفظ — حاول مرة أخرى', 3500); console.error(error); return false; }
   if (!silent) toast('تم الحفظ', 1100);
   return true;
 }
@@ -387,19 +370,17 @@ function badges() {
   b.chat = S.chat.filter(m => m.author !== me && new Date(m.created_at).getTime() > S.chatSeen).length;
   b.briefs = S.briefs.filter(x => (!x.assignees || !x.assignees.length || x.assignees.includes(me)) && dayDiff(x.created_at.slice(0, 10)) >= -1 && x.created_by !== me).length;
   b.ads = (S.ads || []).filter(a => a.status === 'new').length;
-  b.studio = typeof studioBadge === 'function' ? studioBadge() : 0;
-  b.shoots = (S.shoots || []).filter(s => s.stage === 'planning' && ((s.submitted_at && !s.approved_at && (isApprover() || isAdmin())) || (s.changes_note && s.owner === me))).length;
   return b;
 }
 const assigneesOf = t => (Array.isArray(t.assigned_to) ? t.assigned_to : [t.assigned_to]).filter(Boolean);
 
 const SUBS = {
-  home: '', content: 'كل الكروت من الفكرة للنشر', shoots: 'خطط التصوير: من الأفكار ليوم التصوير لحد النشر', studio: 'محتوى صاحبة البراند من غير وش', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
+  home: '', content: '٥ خطوات من الفكرة للنشر. كل خطوة بتخلص كلها قبل اللي بعدها', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
   briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
   tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء'
 };
-const NEW_LBL = { content: 'محتوى جديد', task: 'مهمة جديدة', brief: 'بريف جديد', shoot: 'خطة تصوير', studio: 'بوست للاستوديو' };
+const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد' };
 function renderShell() {
   $('#app').innerHTML =
     '<aside class="side" id="side"></aside>' +
@@ -504,10 +485,15 @@ function go(route, arg) {
 function applyHash() {
   const h = location.hash || '';
   let m;
-  const stdeep = h.match(/^#studio=([0-9a-f-]{36})/);
-  if (stdeep) { if (!S._rendered) { S._rendered = true; setRoute('studio'); } if (S.openStudioId !== stdeep[1]) openStudioPost(stdeep[1]); return; }
-  const sdeep = h.match(/^#shoot=([0-9a-f-]{36})/);
-  if (sdeep) { if (!S._rendered) { S._rendered = true; setRoute('shoots'); } if (S.openShootId !== sdeep[1]) openShoot(sdeep[1]); return; }
+  // old links to a Studio post or a shoot plan: open the card it became, or the pipeline
+  const old = h.match(/^#(studio|shoot)=([0-9a-f-]{36})/);
+  if (old) {
+    const pre = old[1] === 'studio' ? 'studio_post:' + old[2] : 'shoot:' + old[2] + ':';
+    const it = S.items.find(i => i.origin && (old[1] === 'studio' ? i.origin === pre : i.origin.startsWith(pre)));
+    if (it) { history.replaceState(null, '', '#item=' + it.id); S._rendered = true; setRoute('content'); openItem(it.id); }
+    else { history.replaceState(null, '', '#/content'); setRoute('content'); }
+    return;
+  }
   const deep = h.match(/^#(item|task)=([0-9a-f-]{36})/);
   if (deep) {
     if (!S._rendered) { S._rendered = true; setRoute(deep[1] === 'task' ? 'tasks' : S.route); }
@@ -523,7 +509,7 @@ function applyHash() {
 function setRoute(route, arg) {
   const changed = route !== S.route;
   S.route = route; S.routeArg = arg || null;
-  if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.openShootId = null; S.openStudioId = null; }
+  if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.revising = null; }
   document.body.dataset.route = route;
   renderAll();
   if (changed) window.scrollTo(0, 0);
@@ -550,8 +536,6 @@ function renderAll() {
 }
 function fabFor() {
   if (['home', 'content', 'calendar', 'ideas', 'products'].includes(S.route)) return 'content';
-  if (S.route === 'shoots') return 'shoot';
-  if (S.route === 'studio' && S.studio && S.studio.ok) return 'studio';
   if (S.route === 'tasks' && isAdmin()) return 'task';
   if (S.route === 'briefs' && canBrief()) return 'brief';
   return null;
@@ -561,8 +545,6 @@ function fabAction() {
   if (f === 'content') newItem();
   else if (f === 'task') newTask();
   else if (f === 'brief') newBrief();
-  else if (f === 'shoot') newShoot();
-  else if (f === 'studio') newStudioPost({});
 }
 const canBrief = () => isApprover() || isAdmin();
 
@@ -578,7 +560,7 @@ function openSearch() {
     const sec = (title, rows) => rows.length ? '<div class="sectitle">' + title + ' <span class="muted small">' + rows.length + '</span></div><div class="card">' + rows.slice(0, 8).join('') + '</div>' : '';
     const row = (attr, ic, title, sub) => '<button class="srow" ' + attr + '><span class="sic">' + ic + '</span><span class="grow"><b>' + esc(title) + '</b>' + (sub ? '<div class="muted small">' + esc(sub) + '</div>' : '') + '</span></button>';
     const html =
-      sec('المحتوى', S.items.filter(i => has(i.title, i.brief, i.caption, i.script, i.product)).map(i => row('data-sitem="' + i.id + '"', typeIc(i.type), i.title, SM[i.stage].n + (i.owner ? ' · ' + firstName(i.owner) : '')))) +
+      sec('خط الإنتاج', S.items.filter(i => has(i.title, i.brief, i.caption, i.script, i.product, i.hook, i.goal)).map(i => row('data-sitem="' + i.id + '"', typeIc(i.type), i.title, (SUBSTATE[i.stage] || stepName(stepOf(i.stage))) + (i.owner ? ' · ' + firstName(i.owner) : '')))) +
       sec('المنتجات', (S.products || []).filter(p => has(p.title, p.handle, ...(p.collections || []), ...(p.variants || []).map(x => x.sku))).map(p => row('data-sprod="' + esc(p.id) + '"', ic('bag'), p.title, prodPrice(p) + ((p.collections || [])[0] ? ' · ' + p.collections[0] : '')))) +
       sec('المهام', S.tasks.filter(x => has(x.title, x.description)).map(x => row('data-stask="' + x.id + '"', ic('tasks'), x.title, statusAr(x.status) + ' · ' + assigneesOf(x).map(firstName).join('، ')))) +
       sec('البريفات', S.briefs.filter(x => has(x.text, x.notes)).map(x => row('data-sbrief="' + x.id + '"', ic('crown'), (x.text || 'بريف صوتي').slice(0, 70), fmtTime(x.created_at)))) +
@@ -610,14 +592,9 @@ function subscribe() {
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat' }, p => { if (p.new && !S.chat.find(m => m.id === p.new.id)) { S.chat.push(p.new); if (S.route === 'chat') markChatSeen(); renderAll(); } })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'hq_ads' }, () => debounce('a', async () => { await loadAds(); renderAll(); }, 800))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'hq_products' }, () => debounce('pr', async () => { if (S._prodSyncing) return; await loadProducts(); renderAll(); }, 2500))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'hq_shoots' }, () => debounce('sh', async () => {
-      await loadShoots(); renderAll();
-      const s = S.openShootId && shootById(S.openShootId), ae = document.activeElement;
-      if (s && !(ae && ae.closest && ae.closest('#sheetRoot') && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) renderShoot(s);
-    }, 700))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => debounce('p', async () => { await loadTeam(); renderAll(); }, 800))
     .subscribe();
-  document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.me) { await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadShoots()]); renderAll(); } });
+  document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.me) { await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat()]); renderAll(); } });
 }
 
 /* ───────── BOOT ───────── */
@@ -631,7 +608,7 @@ sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && S.me) { S.me = null
 async function boot2() {
   renderShell();
   $('#view').innerHTML = '<div class="kpis k4" aria-busy="true" aria-label="جاري التحميل">' + '<div class="card skel-card"><span class="skel" style="width:40%"></span><span class="skel" style="width:70%;height:20px"></span></div>'.repeat(4) + '</div>';
-  await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadAds(), loadProducts(), loadShoots(), loadStudio()]);
+  await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadAds(), loadProducts(), loadStudioAccess()]);
   subscribe();
   if (!S._listeners) {
     S._listeners = true;

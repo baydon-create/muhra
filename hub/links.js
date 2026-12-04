@@ -64,7 +64,7 @@ function applyPreviewToItems(row) {
     if (it.ref_thumb !== row.thumb && (!it.ref_thumb || /cdninstagram|fbcdn|tiktokcdn/.test(it.ref_thumb))) patch.ref_thumb = row.thumb;
     if (row.account && (!it.ref_source || /\./.test(it.ref_source) && !/^@/.test(it.ref_source))) patch.ref_source = row.account;
     const host = (() => { try { return new URL(it.ref_url).hostname.replace('www.', ''); } catch { return ''; } })();
-    if (row.account && host && it.title === 'فكرة من ' + host) patch.title = 'فكرة من ' + row.account + (row.format === 'Reel' ? ' (ريل)' : '');
+    if (row.account && host && it.title === 'فكرة من ' + host && !(it.gates || {}).idea) patch.title = 'فكرة من ' + row.account + (row.format === 'Reel' ? ' (ريل)' : '');
     if (Object.keys(patch).length) updateItem(it.id, patch, true);
   });
 }

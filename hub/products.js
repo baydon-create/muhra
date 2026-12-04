@@ -156,11 +156,12 @@ function chooseTarget(kind, p, files) {
 }
 async function addProductImagesToItem(it, p, files, stage) {
   if (!it) return false;
-  const tab = stage || it.stage;
+  const tab = stage || (typeof curStepKey === 'function' ? curStepKey(it) : it.stage);
   let n = 0;
   for (const f of files) if (await stagePatch(it, { p_stage: tab, p_op: 'add', p_kind: 'files', p_entry: { name: f.name, url: f.url, type: f.type, product_id: f.product_id } })) n++;
-  if (p && !(it.product_ids || []).includes(p.id)) await updateItem(it.id, { product_ids: [...(it.product_ids || []), p.id], ...(it.product ? {} : { product: p.title }) }, true);
-  if (n) { logAct(it.id, 'files', null, null, n + ' صورة منتج في «' + SM[tab].n + '»'); toast('اتضاف ' + n + ' صورة'); renderAllBg(); }
+  // the product is part of the idea: only added while the idea step is still open
+  if (p && !(it.product_ids || []).includes(p.id) && !(it.gates || {}).idea) await updateItem(it.id, { product_ids: [...(it.product_ids || []), p.id], ...(it.product ? {} : { product: p.title }) }, true);
+  if (n) { logAct(it.id, 'files', null, null, n + ' صورة منتج في «' + (typeof stepName === 'function' ? stepName(tab) : tab) + '»'); toast('اتضاف ' + n + ' صورة'); renderAllBg(); }
   return n > 0;
 }
 async function addProductImagesToTask(t, p, files) {
@@ -244,15 +245,16 @@ function pickProductImages(productIds, title) {
 }
 
 /* ───────── BLOCKS used by content and task sheets ───────── */
-function productsBlock(ids, key) {
+/* ro: read-only (a closed step) — no linking or unlinking */
+function productsBlock(ids, key, ro) {
   const ps = (ids || []).map(id => prod(id) || { id, title: 'منتج #' + id, missing: true });
   return '<div class="sectitle">المنتجات <span class="muted small">' + ps.length + '</span></div>' +
     (ps.length ? '<div class="plinks">' + ps.map(p => '<div class="plink">' +
       '<button class="pth" data-goprod="' + esc(p.id) + '" style="' + (p.image ? 'background-image:url(\'' + esc(shopImg(p.image, 160)) + '\')' : '') + '"></button>' +
       '<button class="grow plt" data-goprod="' + esc(p.id) + '"><b dir="auto">' + esc(p.title) + '</b><span class="muted small">' + (p.missing ? 'مش موجود في الكتالوج' : esc(prodPrice(p)) + (p.inventory != null ? ' · ' + (p.inventory <= 0 ? 'نفد' : 'مخزون ' + p.inventory) : '')) + '</span></button>' +
-      '<button class="xbtn" data-unprod="' + key + '|' + esc(p.id) + '" title="فك الربط">' + ic('x') + '</button></div>').join('') + '</div>' : '') +
-    '<div class="row wrap" style="gap:6px;margin-top:8px"><button class="btn sm" data-linkprod="' + key + '">+ ربط منتج من Shopify</button>' +
-    (ps.some(p => prodImgs(p).length) ? '<button class="btn sm" data-useimgs="' + key + '">استخدم صور المنتج</button>' : '') + '</div>';
+      (ro ? '' : '<button class="xbtn" data-unprod="' + key + '|' + esc(p.id) + '" title="فك الربط">' + ic('x') + '</button>') + '</div>').join('') + '</div>' : '') +
+    (ro ? '' : '<div class="row wrap" style="gap:6px;margin-top:8px"><button class="btn sm" data-linkprod="' + key + '">+ ربط منتج من Shopify</button>' +
+    (ps.some(p => prodImgs(p).length) ? '<button class="btn sm" data-useimgs="' + key + '">استخدم صور المنتج</button>' : '') + '</div>');
 }
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-goprod]');
@@ -278,9 +280,10 @@ function bindProductsBlock(root, rerender) {
   });
   $$('[data-useimgs]', root).forEach(b => b.onclick = async () => {
     const { k, x } = target(b.dataset.useimgs); if (!x) return;
-    const files = await pickProductImages(x.product_ids || [], k === 'item' ? 'صور المنتج لمرحلة «' + SM[(root.querySelector('.stab.on') || {}).dataset?.stab || x.stage].n + '»' : 'صور المنتج للمهمة');
+    const step = k === 'item' ? curStepKey(x) : null;
+    const files = await pickProductImages(x.product_ids || [], k === 'item' ? 'صور المنتج لخطوة «' + stepName(step) + '»' : 'صور المنتج للمهمة');
     if (!files || !files.length) return;
-    const ok = k === 'item' ? await addProductImagesToItem(x, null, files, (root.querySelector('.stab.on') || {}).dataset?.stab) : await addProductImagesToTask(x, null, files);
+    const ok = k === 'item' ? await addProductImagesToItem(x, null, files, step) : await addProductImagesToTask(x, null, files);
     if (ok) rerender();
   });
 }
