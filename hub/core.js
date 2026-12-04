@@ -129,7 +129,8 @@ function mentionsIn(text) {
   S.team.forEach(m => { const f = firstName(m.id).toLowerCase(); if (low.includes('@' + f) || low.includes('@' + m.name.toLowerCase()) || low.includes('@' + m.id)) out.push(m.id); });
   return out;
 }
-/* The @ list: typing @ in any comment or chat box shows the team; tapping a name writes @Name. */
+/* The @ list: typing @ in any comment or chat box shows the team, right above the box; tapping a name writes @Name.
+   It sits in the page (not floating), so the phone keyboard and scrolling can't hide or close it. */
 function attachMentions(ta) {
   if (!ta || ta._mentions) return; ta._mentions = true;
   let box = null, start = -1, sel = 0, list = [];
@@ -140,19 +141,20 @@ function attachMentions(ta) {
     const pos = start + ins.length; close(); ta.focus(); ta.setSelectionRange(pos, pos);
   };
   const draw = () => {
-    if (!box) { box = document.createElement('div'); box.className = 'mpop'; box.setAttribute('role', 'listbox'); document.body.appendChild(box); }
+    if (!box || !box.isConnected) {
+      box = document.createElement('div'); box.className = 'mpop'; box.setAttribute('role', 'listbox');
+      const anchor = ta.closest('.linkrow, .composer, .chat-in') || ta;
+      anchor.parentNode.insertBefore(box, anchor);
+    }
     box.innerHTML = list.map((m, i) => '<button type="button" role="option" class="' + (i === sel ? 'on' : '') + '" data-i="' + i + '">' + av(m.id) + '<span><b>' + esc(firstName(m.id)) + '</b><small>' + esc(m.name) + '</small></span></button>').join('');
     box.querySelectorAll('button').forEach(b => {
-      b.addEventListener('mousedown', e => e.preventDefault());           // keep the keyboard open
-      b.addEventListener('click', () => pick(list[+b.dataset.i]));
+      const go = e => { e.preventDefault(); pick(list[+b.dataset.i]); };
+      b.addEventListener('pointerdown', e => e.preventDefault());   // keep the keyboard open
+      b.addEventListener('click', go);
     });
-    const r = ta.getBoundingClientRect();
-    box.style.width = Math.min(Math.max(r.width, 200), 300) + 'px';
-    box.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
-    box.style.bottom = Math.max(8, window.innerHeight - r.top + 6) + 'px';  // above the box, clear of the phone keyboard
   };
   const update = () => {
-    const caret = ta.selectionStart, mt = ta.value.slice(0, caret).match(/(^|\s)@([\p{L}\w]*)$/u);
+    const caret = ta.selectionStart, mt = ta.value.slice(0, caret).match(/(^|\s)[@＠]([\p{L}\w]*)$/u);
     if (!mt) return close();
     const q = mt[2].toLowerCase();
     start = caret - mt[2].length - 1;
@@ -161,6 +163,7 @@ function attachMentions(ta) {
     sel = Math.min(sel, list.length - 1); draw();
   };
   ta.addEventListener('input', () => { sel = 0; update(); });
+  ta.addEventListener('keyup', e => { if (!/Arrow|Enter|Tab|Escape/.test(e.key)) update(); });
   ta.addEventListener('click', update);
   ta.addEventListener('keydown', e => {
     if (!box) return;
@@ -170,8 +173,7 @@ function attachMentions(ta) {
     else return;
     e.preventDefault(); e.stopImmediatePropagation();            // the list gets Enter, not «send»
   }, true);
-  ta.addEventListener('blur', () => setTimeout(close, 150));
-  window.addEventListener('scroll', close, true);
+  ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta) close(); }, 250));
 }
 document.addEventListener('focusin', e => {
   const t = e.target;
