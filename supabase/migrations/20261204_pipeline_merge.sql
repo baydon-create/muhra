@@ -46,6 +46,8 @@ drop trigger if exists hq_content_guard on public.hq_content;
 create trigger hq_content_guard before insert or update on public.hq_content for each row execute function public.hq_content_guard();
 
 -- ───────── move Maha Studio posts in ─────────
+-- The old Studio guard only lets signed-in studio members update posts; the migration runs as no one, so it is paused for the move.
+alter table public.hq_studio_posts disable trigger hq_studio_posts_guard;
 do $$
 declare p record; cid uuid; stg text; pil text; g jsonb; steps text[] := array['idea','script','shoot','edit','publish']; i int;
 begin
@@ -75,6 +77,8 @@ begin
     insert into hq_activity (item_id, actor, action, to_stage, note) values (cid, coalesce(p.created_by, 'mohamed'), 'created', stg, 'اتنقل من استوديو مها');
   end loop;
 end $$;
+
+alter table public.hq_studio_posts enable trigger hq_studio_posts_guard;
 
 -- ───────── move the Studio idea bank in ─────────
 -- New ideas become private «idea» cards. Ideas already turned into posts moved with their post.
