@@ -216,3 +216,104 @@ function maybeAskPush() {
   bindPushBanner(root);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && S.tg && !tgLinked()) loadTgStatus(); });
+
+
+/* ================= ntfy: second channel, works together with Telegram ================= */
+// Each member has a private random topic on ntfy.sh. Every HQ notification goes to Telegram AND ntfy.
+const NTFY_HOST = 'ntfy.sh';
+const NTFY_IOS = 'https://apps.apple.com/app/ntfy/id1625396347';
+const NTFY_ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy';
+S.ntfy = S.ntfy || null; let _ntfyTopic = null;
+
+async function loadNtfyStatus() {
+  const { data, error } = await sb.rpc('hq_ntfy_status');
+  if (error) return;
+  const before = JSON.stringify(S.ntfy);
+  S.ntfy = {}; (data || []).forEach(r => S.ntfy[r.member_id] = r);
+  if (before !== JSON.stringify(S.ntfy)) hqPushChanged();
+}
+function ntfyLinked(id) { return !!(S.ntfy && S.ntfy[id || S.me.id] && S.ntfy[id || S.me.id].linked); }
+async function ntfyMyTopic() {
+  if (_ntfyTopic) return _ntfyTopic;
+  const { data, error } = await sb.rpc('hq_ntfy_topic');
+  if (error || !data) { console.warn('ntfy topic', error); return null; }
+  return (_ntfyTopic = data);
+}
+
+function ntfySteps(topic) {
+  const store = PUSH_ENV.android
+    ? '<a href="' + NTFY_ANDROID + '" target="_blank" rel="noopener"><b>ntfy من Google Play</b></a>'
+    : '<a href="' + NTFY_IOS + '" target="_blank" rel="noopener"><b>ntfy من App Store</b></a>';
+  return '<ol class="ph-steps" style="margin:0 0 10px;padding-inline-start:20px;line-height:1.9">' +
+    '<li>نزّل ' + store + '. المطوّر لازم يكون <b dir="ltr">Philipp Heckel</b> ومكتوب <b>مجاني</b> (لو شايف سعر، ده تطبيق تاني)</li>' +
+    '<li>افتح التطبيق واضغط <b>سماح</b> للإشعارات</li>' +
+    (PUSH_ENV.android
+      ? '<li>اضغط <a href="ntfy://' + NTFY_HOST + '/' + esc(topic) + '"><b>افتح القناة في ntfy</b></a> ثم <b dir="ltr">Subscribe</b></li>'
+      : '<li>انسخ اسم القناة ده، وفي التطبيق اضغط <b>+</b> والصقه واضغط <b dir="ltr">Subscribe</b></li>') +
+    '<li>ارجع هنا واضغط <b>إشعار تجريبي</b></li></ol>' +
+    '<div class="row" style="gap:8px;align-items:center"><code dir="ltr" style="flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 10px;border-radius:8px;background:var(--surface-2)">' + esc(topic) + '</code>' +
+    '<button class="btn sm" data-copy="' + esc(topic) + '">' + ic('copy', 14) + ' نسخ</button></div>';
+}
+async function openNtfySetup() {
+  toast('بنجهّز القناة…');
+  const topic = await ntfyMyTopic();
+  if (!topic) return toast('تعذّر تجهيز القناة. تأكد من النت وجرّب تاني', 3500);
+  loadNtfyStatus();
+  const root = sheet('<div class="sh"><button class="btn ghost sm" onclick="closeSheet()">' + ic('x') + '</button><b class="grow">إشعارات ntfy</b></div><div class="pad">' +
+    '<p style="margin:0 0 10px">ntfy تطبيق مجاني للإشعارات. بيشتغل مع تليجرام مع بعض: كل إشعار هيوصلك على الاتنين.</p>' + ntfySteps(topic) +
+    '<button class="btn pri" style="width:100%;margin-top:12px" data-pushtest="1">إشعار تجريبي</button>' +
+    '<button class="btn" style="width:100%;margin-top:8px" onclick="closeSheet()">تمام</button></div>');
+  bindCopy(root);
+  root.querySelectorAll('[data-pushtest]').forEach(b => b.onclick = sendTestPush);
+}
+function ntfyCard() {
+  if (!S.ntfy) { loadNtfyStatus(); return ''; }
+  if (ntfyLinked()) {
+    const r = S.ntfy[S.me.id];
+    return '<div class="card pad pushcard on"><div class="row wrap"><div class="grow"><b>ntfy مفعّل</b><div class="muted small">الإشعارات بتوصلك على تطبيق ntfy كمان' + (r.linked_at ? ' · من ' + esc(String(r.linked_at).slice(0, 10)) : '') + '</div></div>' +
+      '<button class="btn sm" data-ntfyon="1">الخطوات والقناة</button><button class="btn sm" data-pushtest="1">إشعار تجريبي</button><button class="btn sm ghost" data-ntfyoff="1">إيقاف</button></div></div>';
+  }
+  return '<div class="card pushbar"><span class="pb-ic">' + ic('bell', 18) + '</span><div class="grow"><b>فعّل إشعارات ntfy كمان</b>' +
+    '<div class="muted small">تطبيق مجاني. بيشتغل مع تليجرام أو لوحده لو تليجرام مش شغال معاك</div></div>' +
+    '<button class="btn pri sm" data-ntfyon="1">تفعيل ntfy</button></div>';
+}
+function bindNtfy(v) {
+  v.querySelectorAll('[data-ntfyon]').forEach(b => b.onclick = openNtfySetup);
+  v.querySelectorAll('[data-ntfyoff]').forEach(b => b.onclick = async () => {
+    if (!confirm('إيقاف ntfy؟ مش هتوصلك إشعارات على التطبيق ده، ولو فعّلته تاني هتاخد قناة جديدة.')) return;
+    await sb.rpc('hq_ntfy_unlink'); _ntfyTopic = null; await loadNtfyStatus(); toast('اتوقف');
+  });
+}
+
+/* Telegram + ntfy together: wrap the Telegram helpers so every screen shows both. */
+(function () {
+  const _tgBanner = pushBanner, _bindBanner = bindPushBanner, _pill = pushPill, _ask = maybeAskPush, _loadTg = loadTgStatus;
+  loadTgStatus = function () { if (S.me) loadNtfyStatus(); return _loadTg.apply(this, arguments); };
+  pushBanner = function (force) {
+    if (force) return _tgBanner(true) + ntfyCard();
+    if (!S.ntfy) { loadNtfyStatus(); return ''; }
+    if (ntfyLinked()) return ''; // has a working channel: no nagging on Home
+    const tg = _tgBanner(false);
+    return tg ? tg.replace('</a></div>', '</a><button class="btn sm" data-ntfyon="1">أو ntfy</button></div>') : '';
+  };
+  bindPushBanner = function (v) { _bindBanner(v); bindNtfy(v); bindCopy(v); };
+  pushPill = function (id) {
+    return _pill(id) + (S.ntfy && S.ntfy[id] ? (S.ntfy[id].linked ? '<span class="pill okp">ntfy مفعّل</span>' : '') : '');
+  };
+  maybeAskPush = function () {
+    if (!S.me) return;
+    if (!S.ntfy) { loadNtfyStatus().then(() => S.ntfy && maybeAskPush()); return; }
+    if (ntfyLinked()) return;
+    return _ask.apply(this, arguments);
+  };
+})();
+sendTestPush = async function () {
+  toast('بنبعت إشعار تجريبي…');
+  const { data, error } = await sb.functions.invoke('send-push', { body: { external_ids: [S.me.id], title: '🔔 إشعار تجريبي من Muhra HQ', body: 'تمام! الإشعارات شغالة.', url: HUB_URL } });
+  if (error || !data) return toast('حصلت مشكلة، جرّب تاني', 3000);
+  const ch = [];
+  if (data.telegram) ch.push('تليجرام');
+  if (data.ntfy) ch.push('ntfy');
+  if (data.webpush) ch.push('المتصفح');
+  toast(ch.length ? 'اتبعت على ' + ch.join(' و ') : 'مفيش قناة مربوطة. اربط تليجرام أو فعّل ntfy', 3500);
+};
