@@ -262,9 +262,15 @@ async function openNtfySetup() {
   const root = sheet('<div class="sh"><button class="btn ghost sm" onclick="closeSheet()">' + ic('x') + '</button><b class="grow">إشعارات ntfy</b></div><div class="pad">' +
     '<p style="margin:0 0 10px">ntfy تطبيق مجاني للإشعارات. بيشتغل مع تليجرام مع بعض: كل إشعار هيوصلك على الاتنين.</p>' + ntfySteps(topic) +
     '<button class="btn pri" style="width:100%;margin-top:12px" data-pushtest="1">إشعار تجريبي</button>' +
-    '<button class="btn" style="width:100%;margin-top:8px" onclick="closeSheet()">تمام</button></div>');
+    (ntfyLinked() ? '' : '<div class="muted small" style="margin-top:10px;text-align:center">وصلك الإشعار التجريبي على تطبيق ntfy؟</div><button class="btn ok" style="width:100%;margin-top:6px" data-ntfyok="1">✅ وصلني</button>') +
+    '<button class="btn" style="width:100%;margin-top:8px" onclick="closeSheet()">' + (ntfyLinked() ? 'تمام' : 'بعدين') + '</button></div>');
   bindCopy(root);
   root.querySelectorAll('[data-pushtest]').forEach(b => b.onclick = sendTestPush);
+  root.querySelectorAll('[data-ntfyok]').forEach(b => b.onclick = async () => {
+    const { error } = await sb.rpc('hq_ntfy_confirm');
+    if (error) return toast('حصلت مشكلة، جرّب تاني', 3000);
+    await loadNtfyStatus(); closeSheet(); toast('تمام! ntfy اتفعّل على موبايلك', 3000);
+  });
 }
 function ntfyCard() {
   if (!S.ntfy) { loadNtfyStatus(); return ''; }
@@ -273,7 +279,7 @@ function ntfyCard() {
     return '<div class="card pad pushcard on"><div class="row wrap"><div class="grow"><b>ntfy مفعّل</b><div class="muted small">الإشعارات بتوصلك على تطبيق ntfy كمان' + (r.linked_at ? ' · من ' + esc(String(r.linked_at).slice(0, 10)) : '') + '</div></div>' +
       '<button class="btn sm" data-ntfyon="1">الخطوات والقناة</button><button class="btn sm" data-pushtest="1">إشعار تجريبي</button><button class="btn sm ghost" data-ntfyoff="1">إيقاف</button></div></div>';
   }
-  return '<div class="card pushbar"><span class="pb-ic">' + ic('bell', 18) + '</span><div class="grow"><b>فعّل إشعارات ntfy كمان</b>' +
+  return '<div class="card pushbar"><span class="pb-ic">' + ic('bell', 18) + '</span><div class="grow"><b>فعّل إشعارات ntfy</b>' +
     '<div class="muted small">تطبيق مجاني. بيشتغل مع تليجرام أو لوحده لو تليجرام مش شغال معاك</div></div>' +
     '<button class="btn pri sm" data-ntfyon="1">تفعيل ntfy</button></div>';
 }
@@ -294,11 +300,11 @@ function bindNtfy(v) {
     if (!S.ntfy) { loadNtfyStatus(); return ''; }
     if (ntfyLinked()) return ''; // has a working channel: no nagging on Home
     const tg = _tgBanner(false);
-    return tg ? tg.replace('</a></div>', '</a><button class="btn sm" data-ntfyon="1">أو ntfy</button></div>') : '';
+    return tg ? tg.replace('</a></div>', '</a><button class="btn sm" data-ntfyon="1">أو ntfy</button></div>') : ntfyCard(); // Telegram ok: still ask for ntfy
   };
   bindPushBanner = function (v) { _bindBanner(v); bindNtfy(v); bindCopy(v); };
   pushPill = function (id) {
-    return _pill(id) + (S.ntfy && S.ntfy[id] ? (S.ntfy[id].linked ? '<span class="pill okp">ntfy مفعّل</span>' : '') : '');
+    return _pill(id) + (S.ntfy && S.ntfy[id] ? (S.ntfy[id].linked ? '<span class="pill okp">ntfy مفعّل</span>' : '<span class="pill badp">ntfy مش مفعّل</span>') : '');
   };
   maybeAskPush = function () {
     if (!S.me) return;
