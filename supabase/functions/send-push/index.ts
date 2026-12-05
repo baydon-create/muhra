@@ -4,7 +4,7 @@
 //   2) ntfy (private topic per member, sent from the database via hq_ntfy_send)
 //   3) OneSignal web push (only when the ONESIGNAL_API_KEY secret is set)
 // Watchers (hq_private.notify_watchers, comma-separated member ids) get a copy of every notification
-// sent to someone else, marked 👀 with who it was for. Not for their own actions or self-tests.
+// sent to someone else, marked 👀 with who it was for, including their own actions. Not for self-tests.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const ONESIGNAL_API_KEY = Deno.env.get('ONESIGNAL_API_KEY') || '';
@@ -73,11 +73,11 @@ Deno.serve(async (req) => {
 
     const { telegram, ntfy } = await deliver(ids, t, b, signature);
 
-    // Copies for watchers who were not already recipients and did not send it themselves
+    // Copies for watchers who were not already recipients (their own actions included)
     try {
       const { data: w } = await admin.from('hq_private').select('value').eq('key', 'notify_watchers').maybeSingle();
       const watchers = String(w?.value || '').split(',').map(x => x.trim())
-        .filter(id => valid.has(id) && !ids.includes(id) && id !== sender.id);
+        .filter(id => valid.has(id) && !ids.includes(id));
       if (watchers.length && !ids.every(i => i === sender.id)) {
         const names = ids.map(i => (team || []).find(m => m.id === i)?.name || i).join('، ');
         await deliver(watchers, '👀 ' + t, b, `\n\nلـ: ${names}\nمن: ${sender.name || sender.id}`);
