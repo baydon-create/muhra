@@ -3,6 +3,8 @@
 //   1) Telegram (@Muhra_team_bot)
 //   2) ntfy (private topic per member, sent from the database via hq_ntfy_send)
 //   3) OneSignal web push (only when the ONESIGNAL_API_KEY secret is set)
+// Watchers (hq_private.notify_watchers, comma-separated member ids) get a copy of every notification
+// sent to someone else, marked 👀 with who it was for. Not for their own actions or self-tests.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const ONESIGNAL_API_KEY = Deno.env.get('ONESIGNAL_API_KEY') || '';
@@ -42,30 +44,45 @@ Deno.serve(async (req) => {
     const t = String(title || 'Muhra HQ').slice(0, 120), b = String(body || '').slice(0, 1500);
     const signature = sender.id && !ids.every(i => i === sender.id) ? `\n\n— ${sender.name || sender.id}` : '';
 
-    // 1) Telegram
-    let telegram = 0;
-    const { data: tok } = await admin.from('hq_private').select('value').eq('key', 'tg_bot_token').maybeSingle();
-    const { data: chats } = await admin.from('hq_telegram').select('member_id,chat_id').in('member_id', ids).not('chat_id', 'is', null);
-    if (tok?.value && chats?.length) {
-      const text = `<b>${esc(t)}</b>` + (b.trim() ? `\n${esc(b)}` : '') + (signature ? `\n\n<i>— ${esc(sender.name || sender.id)}</i>` : '');
-      const results = await Promise.all(chats.map(c => fetch(`https://api.telegram.org/bot${tok.value}/sendMessage`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: c.chat_id, text, parse_mode: 'HTML', disable_web_page_preview: true,
-          reply_markup: { inline_keyboard: [[{ text: '📲 افتح في Muhra HQ', url: link }]] } }),
-      }).then(async r => {
-        if (r.status === 403) await admin.from('hq_telegram').update({ chat_id: null, linked_at: null }).eq('member_id', c.member_id); // user blocked the bot
-        return r.ok;
-      }).catch(() => false)));
-      telegram = results.filter(Boolean).length;
-    }
+    const deliver = async (to: string[], t: string, b: string, signature: string) => {
+      // 1) Telegram
+      let telegram = 0;
+      const { data: tok } = await admin.from('hq_private').select('value').eq('key', 'tg_bot_token').maybeSingle();
+      const { data: chats } = await admin.from('hq_telegram').select('member_id,chat_id').in('member_id', to).not('chat_id', 'is', null);
+      if (tok?.value && chats?.length) {
+        const text = `<b>${esc(t)}</b>` + (b.trim() ? `\n${esc(b)}` : '') + (signature ? `\n\n<i>${esc(signature.trim())}</i>` : '');
+        const results = await Promise.all(chats.map(c => fetch(`https://api.telegram.org/bot${tok.value}/sendMessage`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: c.chat_id, text, parse_mode: 'HTML', disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: [[{ text: '📲 افتح في Muhra HQ', url: link }]] } }),
+        }).then(async r => {
+          if (r.status === 403) await admin.from('hq_telegram').update({ chat_id: null, linked_at: null }).eq('member_id', c.member_id); // user blocked the bot
+          return r.ok;
+        }).catch(() => false)));
+        telegram = results.filter(Boolean).length;
+      }
+      // 2) ntfy (queued from the database; plain text, first line = title)
+      let ntfy = 0;
+      try {
+        const plain = t + '\n' + (b.trim() || t) + signature;
+        const { data: n, error } = await admin.rpc('hq_ntfy_send', { p_members: to, p_text: plain, p_url: link, p_button: null, p_priority: 4 });
+        if (error) console.error('ntfy', error); else ntfy = Number(n) || 0;
+      } catch (e) { console.error('ntfy', e); }
+      return { telegram, ntfy };
+    };
 
-    // 2) ntfy (queued from the database; plain text, first line = title)
-    let ntfy = 0;
+    const { telegram, ntfy } = await deliver(ids, t, b, signature);
+
+    // Copies for watchers who were not already recipients and did not send it themselves
     try {
-      const plain = t + '\n' + (b.trim() || t) + signature;
-      const { data: n, error } = await admin.rpc('hq_ntfy_send', { p_members: ids, p_text: plain, p_url: link, p_button: null, p_priority: 4 });
-      if (error) console.error('ntfy', error); else ntfy = Number(n) || 0;
-    } catch (e) { console.error('ntfy', e); }
+      const { data: w } = await admin.from('hq_private').select('value').eq('key', 'notify_watchers').maybeSingle();
+      const watchers = String(w?.value || '').split(',').map(x => x.trim())
+        .filter(id => valid.has(id) && !ids.includes(id) && id !== sender.id);
+      if (watchers.length && !ids.every(i => i === sender.id)) {
+        const names = ids.map(i => (team || []).find(m => m.id === i)?.name || i).join('، ');
+        await deliver(watchers, '👀 ' + t, b, `\n\nلـ: ${names}\nمن: ${sender.name || sender.id}`);
+      }
+    } catch (e) { console.error('watchers', e); }
 
     // 3) Web push (best effort, skipped when the secret is not set)
     let webpush = false;
