@@ -249,8 +249,8 @@ function ntfySteps(topic) {
     '<li>افتح التطبيق واضغط <b>سماح</b> للإشعارات</li>' +
     (PUSH_ENV.android
       ? '<li>اضغط <a href="ntfy://' + NTFY_HOST + '/' + esc(topic) + '"><b>افتح القناة في ntfy</b></a> ثم <b dir="ltr">Subscribe</b></li>'
-      : '<li>انسخ اسم القناة ده، وفي التطبيق اضغط <b>+</b> والصقه واضغط <b dir="ltr">Subscribe</b></li>') +
-    '<li>ارجع هنا واضغط <b>إشعار تجريبي</b></li></ol>' +
+      : '<li>اضغط <b>نسخ</b> تحت، وفي التطبيق اضغط <b>+</b> و<b>الصق</b> الاسم واضغط <b dir="ltr">Subscribe</b>. متكتبوش بإيدك: الحروف الكبيرة والصغيرة بتفرق</li>') +
+    '<li>ارجع هنا واضغط <b>ابعت كود على ntfy</b> واكتب الكود اللي هيوصلك</li></ol>' +
     '<div class="row" style="gap:8px;align-items:center"><code dir="ltr" style="flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 10px;border-radius:8px;background:var(--surface-2)">' + esc(topic) + '</code>' +
     '<button class="btn sm" data-copy="' + esc(topic) + '">' + ic('copy', 14) + ' نسخ</button></div>';
 }
@@ -261,15 +261,27 @@ async function openNtfySetup() {
   loadNtfyStatus();
   const root = sheet('<div class="sh"><button class="btn ghost sm" onclick="closeSheet()">' + ic('x') + '</button><b class="grow">إشعارات ntfy</b></div><div class="pad">' +
     '<p style="margin:0 0 10px">ntfy تطبيق مجاني للإشعارات. بيشتغل مع تليجرام مع بعض: كل إشعار هيوصلك على الاتنين.</p>' + ntfySteps(topic) +
-    '<button class="btn pri" style="width:100%;margin-top:12px" data-pushtest="1">إشعار تجريبي</button>' +
-    (ntfyLinked() ? '' : '<div class="muted small" style="margin-top:10px;text-align:center">وصلك الإشعار التجريبي على تطبيق ntfy؟</div><button class="btn ok" style="width:100%;margin-top:6px" data-ntfyok="1">✅ وصلني</button>') +
+    '<div class="card pad" style="margin-top:12px;background:var(--surface-2)"><b>' + (ntfyLinked() ? 'ntfy شغال على موبايلك ✅' : 'آخر خطوة: نتأكد إنه شغال') + '</b>' +
+    '<div class="muted small" style="margin:4px 0 8px">هنبعت كود من 4 أرقام <b>على ntfy بس</b> (مش تليجرام). اكتبه هنا.</div>' +
+    '<button class="btn pri" style="width:100%" data-ntfycode="1">📨 ابعت كود على ntfy</button>' +
+    '<div class="row" style="gap:8px;margin-top:8px"><input class="inp" id="ntfyCode" inputmode="numeric" maxlength="4" dir="ltr" placeholder="0000" style="flex:1;text-align:center;letter-spacing:6px;font-size:18px">' +
+    '<button class="btn ok" data-ntfyok="1">تأكيد</button></div></div>' +
     '<button class="btn" style="width:100%;margin-top:8px" onclick="closeSheet()">' + (ntfyLinked() ? 'تمام' : 'بعدين') + '</button></div>');
   bindCopy(root);
-  root.querySelectorAll('[data-pushtest]').forEach(b => b.onclick = sendTestPush);
-  root.querySelectorAll('[data-ntfyok]').forEach(b => b.onclick = async () => {
-    const { error } = await sb.rpc('hq_ntfy_confirm');
+  root.querySelectorAll('[data-ntfycode]').forEach(b => b.onclick = async () => {
+    const { data, error } = await sb.rpc('hq_ntfy_test');
     if (error) return toast('حصلت مشكلة، جرّب تاني', 3000);
-    await loadNtfyStatus(); closeSheet(); toast('تمام! ntfy اتفعّل على موبايلك', 3000);
+    if (data === false) return toast('استنى ثواني وجرّب تاني', 2500);
+    toast('اتبعت كود على ntfy. افتح الإشعار واكتب الكود هنا', 4000);
+    const i = root.querySelector('#ntfyCode'); if (i) i.focus();
+  });
+  root.querySelectorAll('[data-ntfyok]').forEach(b => b.onclick = async () => {
+    const i = root.querySelector('#ntfyCode'), code = ((i && i.value) || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '');
+    if (code.length !== 4) return toast('اكتب الكود اللي وصلك (4 أرقام)', 2500);
+    const { data, error } = await sb.rpc('hq_ntfy_confirm', { p_code: code });
+    if (error) return toast('حصلت مشكلة، جرّب تاني', 3000);
+    if (!data) return alert('الكود مش صح أو قديم.\n\nلو مفيش إشعار وصلك على ntfy: افتح التطبيق، امسح القناة، وضيفها تاني بـ«نسخ» و«لصق» من هنا (الحروف الكبيرة والصغيرة بتفرق).');
+    await loadNtfyStatus(); closeSheet(); toast('تمام! ntfy اتفعّل على موبايلك ✅', 3000);
   });
 }
 function ntfyCard() {
