@@ -57,6 +57,7 @@ const ROUTES = [
   { k: 'stats', n: 'الأداء', ic: 'stats', g: 'ops' },
   { k: 'team', n: 'الفريق', ic: 'team', g: 'ops' },
   { k: 'finance', n: 'الأرباح والخسائر', ic: 'pl', g: 'finance' },
+  { k: 'cashflow', n: 'التدفق النقدي', ic: 'cash', g: 'finance' },
   { k: 'expenses', n: 'المصروفات', ic: 'wallet', g: 'finance' },
   { k: 'payroll', n: 'المرتبات', ic: 'payroll', g: 'finance' }
 ];
@@ -409,6 +410,9 @@ const ICONS = {
   reply: '<path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   pl: '<path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/><path d="M15 8h3v3"/>',
+  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 9v6M14.5 10.2c-.4-.7-1.3-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.6s1 1.3 2.5 1.4 2.5.6 2.5 1.5-1.1 1.6-2.5 1.6c-1.2 0-2.1-.5-2.5-1.2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   wallet: '<path d="M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-2"/><path d="M22 11h-5a2 2 0 0 0 0 4h5z"/>',
   payroll: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/>',
   printer: '<path d="M6 9V2h12v7"/><rect x="6" y="14" width="12" height="8" rx="1"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>',
@@ -441,9 +445,9 @@ const SUBS = {
   briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
   tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء',
-  finance: 'قائمة الدخل الشهرية: المبيعات، تكلفة البضاعة، المصروفات وصافي الربح', expenses: 'كل مصروفات البراند بالتصنيف والميزانية', payroll: 'مرتبات الفريق، العمولات، السلف والخصومات'
+  finance: 'قائمة الدخل الشهرية: المبيعات، تكلفة البضاعة، المصروفات وصافي الربح', expenses: 'كل مصروفات البراند بالتصنيف والميزانية', cashflow: 'كل جنيه داخل وخارج: الحسابات، التحصيل، المصروفات والتحويلات', payroll: 'مرتبات الفريق، العمولات، السلف والخصومات'
 };
-const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد' };
+const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد', cashmove: 'حركة فلوس' };
 function renderShell() {
   $('#app').innerHTML =
     '<aside class="side" id="side" aria-label="القائمة الرئيسية"></aside><div class="scrim" id="scrim" aria-hidden="true"></div>' +
@@ -632,6 +636,7 @@ function fabFor() {
   if (S.route === 'briefs' && canBrief()) return 'brief';
   if ((S.route === 'expenses' || S.route === 'finance') && isAdmin()) return 'expense';
   if (S.route === 'payroll' && isAdmin()) return 'employee';
+  if (S.route === 'cashflow' && isAdmin()) return 'cashmove';
   return null;
 }
 function fabAction() {
@@ -641,6 +646,7 @@ function fabAction() {
   else if (f === 'brief') newBrief();
   else if (f === 'expense') openExpense();
   else if (f === 'employee') openEmployee();
+  else if (f === 'cashmove') openCashMove();
 }
 const canBrief = () => isApprover() || isAdmin();
 
