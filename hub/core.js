@@ -55,11 +55,14 @@ const ROUTES = [
   { k: 'publish', n: 'النشر', ic: 'publish', g: 'ops' },
   { k: 'tools', n: 'ضغط الملفات', ic: 'tools', g: 'ops' },
   { k: 'stats', n: 'الأداء', ic: 'stats', g: 'ops' },
-  { k: 'team', n: 'الفريق', ic: 'team', g: 'ops' }
+  { k: 'team', n: 'الفريق', ic: 'team', g: 'ops' },
+  { k: 'finance', n: 'الأرباح والخسائر', ic: 'pl', g: 'finance' },
+  { k: 'expenses', n: 'المصروفات', ic: 'wallet', g: 'finance' },
+  { k: 'payroll', n: 'المرتبات', ic: 'payroll', g: 'finance' }
 ];
 const RM = Object.fromEntries(ROUTES.map(r => [r.k, r]));
-const routeShown = r => !!r;
-const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل' };
+const routeShown = r => !!r && (r.g !== 'finance' || isAdmin());   // money screens: admins only (the tables are locked the same way)
+const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل', finance: 'المالية' };
 const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
 
 /* ───────── STATE ───────── */
@@ -403,7 +406,16 @@ const ICONS = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
-  reply: '<path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>'
+  reply: '<path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  pl: '<path d="M3 3v18h18"/><path d="M7 14l3-3 3 3 5-6"/><path d="M15 8h3v3"/>',
+  wallet: '<path d="M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-2"/><path d="M22 11h-5a2 2 0 0 0 0 4h5z"/>',
+  payroll: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/>',
+  printer: '<path d="M6 9V2h12v7"/><rect x="6" y="14" width="12" height="8" rx="1"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  chevL: '<path d="m15 18-6-6 6-6"/>',
+  chevR: '<path d="m9 18 6-6-6-6"/>'
 };
 /* Small inline icon for labels, pills and buttons: one size, one stroke. */
 function ic(k, s = 16) { return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[k] || '') + '</svg>'; }
@@ -428,14 +440,16 @@ const SUBS = {
   home: '', content: '٥ خطوات من الفكرة للنشر. كل خطوة بتخلص كلها قبل اللي بعدها', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
   briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
-  tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء'
+  tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء',
+  finance: 'قائمة الدخل الشهرية: المبيعات، تكلفة البضاعة، المصروفات وصافي الربح', expenses: 'كل مصروفات البراند بالتصنيف والميزانية', payroll: 'مرتبات الفريق، العمولات، السلف والخصومات'
 };
-const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد' };
+const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد' };
 function renderShell() {
   $('#app').innerHTML =
-    '<aside class="side" id="side"></aside>' +
+    '<aside class="side" id="side" aria-label="القائمة الرئيسية"></aside><div class="scrim" id="scrim" aria-hidden="true"></div>' +
     '<div class="shell">' +
       '<header class="top">' +
+        '<button class="hbtn burger" id="burger" aria-label="القائمة" aria-controls="side" aria-expanded="false">' + icon('menu', 22) + '</button>' +
         '<a class="logo" href="#/home" aria-label="Muhra HQ"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span class="hq">HQ</span></a>' +
         '<div class="pgt"><h1 id="pgTitle"></h1><p id="pgSub"></p></div>' +
         '<div class="sp"></div>' +
@@ -451,10 +465,13 @@ function renderShell() {
   $('#newBtn').onclick = () => fabAction();
   $('#meBtn').onclick = () => go('team');
   $('#searchBtn').onclick = () => openSearch();
+  $('#burger').onclick = () => toggleDrawer(true);
+  $('#scrim').onclick = () => toggleDrawer(false);
   if (!window._hqKeys) {
     window._hqKeys = true;
     document.addEventListener('keydown', e => {
       if ((e.key === '/' || (e.key === 'k' && (e.metaKey || e.ctrlKey))) && !e.target.closest('input,textarea,select,[contenteditable]') && S.me) { e.preventDefault(); openSearch(); }
+      if (e.key === 'Escape' && document.body.classList.contains('drawer-open')) { toggleDrawer(false); return; }
       if (e.key === 'Escape' && $('#sheetRoot').innerHTML) closeSheet();
     });
   }
@@ -506,18 +523,42 @@ function navItem(r, b, cls) {
 function renderNav() {
   if (!$('#nav')) return;
   const b = badges();
-  $('#side').innerHTML = '<a class="sbrand" href="#/home"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span>HQ</span></a>' +
+  $('#side').innerHTML = '<button class="sclose" id="sclose" aria-label="إغلاق القائمة">' + icon('x', 20) + '</button><a class="sbrand" href="#/home"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span>HQ</span></a>' +
     '<button class="sfind" data-sfind="1">' + icon('search', 16) + '<span>بحث</span><kbd>/</kbd></button>' +
     '<div class="snav">' + Object.entries(GROUPS).map(([g, gn]) => '<div class="sgroup"><div class="sglabel">' + gn + '</div>' + ROUTES.filter(r => r.g === g && routeShown(r)).map(r => navItem(r, b, 'sitem')).join('') + '</div>').join('') + '</div>' +
     '<button class="sfoot" data-go="team">' + av(S.me.id) + '<span class="grow"><b>' + esc(S.me.name) + '</b><small>' + (S.me.role === 'admin' ? 'مدير' : 'عضو') + (S.me.title ? ' · ' + esc(S.me.title) : '') + '</small></span></button>';
-  const sf = $('[data-sfind]'); if (sf) sf.onclick = () => openSearch();
+  const sf = $('[data-sfind]'); if (sf) sf.onclick = () => { toggleDrawer(false); openSearch(); };
+  $('#sclose').onclick = () => toggleDrawer(false);
+  $$('a.sbrand', $('#side')).forEach(a => a.onclick = () => toggleDrawer(false));
   const inMore = !MOBILE_TABS.includes(S.route);
   const moreCount = ROUTES.filter(r => !MOBILE_TABS.includes(r.k) && routeShown(r)).reduce((a, r) => a + (b[r.k] || 0), 0);
   $('#nav').innerHTML = MOBILE_TABS.map(k => navItem(RM[k], b, 'tab')).join('') +
     '<button data-more="1" class="tab' + (inMore ? ' on' : '') + '">' + icon(inMore ? RM[S.route].ic : 'more', 22) + '<span>' + (inMore ? RM[S.route].n.split(' ')[0] : 'المزيد') + '</span>' + (moreCount ? '<span class="dot">' + moreCount + '</span>' : '') + '</button>';
-  $$('[data-go]', $('#app')).forEach(el => el.onclick = () => go(el.dataset.go));
-  $('[data-more]').onclick = () => openMoreMenu();
+  $$('[data-go]', $('#app')).forEach(el => el.onclick = () => { toggleDrawer(false); go(el.dataset.go); });
+  $('[data-more]').onclick = () => toggleDrawer(true);
 }
+/* Phone and tablet: the sidebar slides in as a drawer from the hamburger (and from «المزيد»). */
+const isDrawerMode = () => !window.matchMedia('(min-width:1000px)').matches;
+function toggleDrawer(open) {
+  const side = $('#side'), b = $('#burger'); if (!side) return;
+  if (open && !isDrawerMode()) return;
+  const was = document.body.classList.contains('drawer-open');
+  if (open === was) return;
+  document.body.classList.toggle('drawer-open', open);
+  if (open) { side.setAttribute('role', 'dialog'); side.setAttribute('aria-modal', 'true'); }
+  else { side.removeAttribute('role'); side.removeAttribute('aria-modal'); }
+  if (b) b.setAttribute('aria-expanded', String(open));
+  if (open) { S._drawerFocus = document.activeElement; setTimeout(() => { const on = $('.sitem.on', side) || $('#sclose'); if (on) on.focus(); }, 60); }
+  else if (S._drawerFocus && S._drawerFocus.focus && S._drawerFocus.isConnected) { S._drawerFocus.focus(); S._drawerFocus = null; }
+}
+document.addEventListener('keydown', e => {          // keep Tab inside the open drawer
+  if (e.key !== 'Tab' || !document.body.classList.contains('drawer-open')) return;
+  const f = $$('button,a[href]', $('#side')).filter(x => x.offsetParent !== null);
+  if (!f.length) return;
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 function openMoreMenu() {
   const b = badges();
   const root = sheet('<div class="sh"><b class="grow">كل الأقسام</b><button class="btn ghost sm" id="x">' + ic('x') + '</button></div><div class="sb"><div class="menu-grid">' +
@@ -559,6 +600,7 @@ function applyHash() {
 function setRoute(route, arg) {
   const changed = route !== S.route;
   S.route = route; S.routeArg = arg || null;
+  if (document.body.classList.contains('drawer-open')) toggleDrawer(false);
   if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.revising = null; }
   document.body.dataset.route = route;
   renderAll();
@@ -588,6 +630,8 @@ function fabFor() {
   if (['home', 'content', 'calendar', 'ideas', 'products'].includes(S.route)) return 'content';
   if (S.route === 'tasks' && isAdmin()) return 'task';
   if (S.route === 'briefs' && canBrief()) return 'brief';
+  if ((S.route === 'expenses' || S.route === 'finance') && isAdmin()) return 'expense';
+  if (S.route === 'payroll' && isAdmin()) return 'employee';
   return null;
 }
 function fabAction() {
@@ -595,6 +639,8 @@ function fabAction() {
   if (f === 'content') newItem();
   else if (f === 'task') newTask();
   else if (f === 'brief') newBrief();
+  else if (f === 'expense') openExpense();
+  else if (f === 'employee') openEmployee();
 }
 const canBrief = () => isApprover() || isAdmin();
 
@@ -664,7 +710,7 @@ async function boot2() {
     S._listeners = true;
     window.addEventListener('hashchange', applyHash);
     window.addEventListener('message', onModuleMessage);
-    let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (['content'].includes(S.route)) renderAll(); }, 250); });
+    let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!isDrawerMode()) toggleDrawer(false); if (['content'].includes(S.route)) renderAll(); }, 250); });
   }
   if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/home');
   applyHash();
