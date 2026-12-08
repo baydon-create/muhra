@@ -1448,3 +1448,6 @@ table.slip-t tr.grand th,table.slip-t tr.grand td{font-weight:800;font-size:16px
 .pvc table.pvt th[scope=row]{min-width:190px;width:48%}
 @media(max-width:900px){.fin-grid.cf-grid{grid-template-columns:1fr}}
 @media(max-width:760px){.fin-kpis .fkpi .v{font-size:clamp(15px,4.8vw,24px)}}
+.cf-start{margin:0 0 14px;border:1px solid var(--accent)}
+.cf-start p{margin:6px 0 10px}
+.cf-start .row{gap:8px}
