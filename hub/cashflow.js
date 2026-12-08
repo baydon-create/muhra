@@ -186,38 +186,30 @@ const PIPE = {
   paid_unshipped: { n: 'مدفوعة ومتجهزتش', d: 'العميل دفع (الفلوس معانا) والأوردر لسه متجهزش للشحن', cls: 'ok' }
 };
 const pipeOld = o => o.date < (d => { d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10); })(new Date());
-/* Orders from before the books start are left out of the totals and listed apart: open orders that old were
-   almost always delivered or returned without being archived or cancelled in Shopify. */
-function pipeBucket(k, before) {
-  const st = finStart() + '-01', orders = (((S.fin.cfg.cash_pipeline || {})[k] || {}).orders || []).filter(o => before ? o.date < st : o.date >= st);
+/* Only orders placed since the books start count; older open orders are ignored everywhere. */
+function pipeBucket(k) {
+  const st = finStart() + '-01', orders = (((S.fin.cfg.cash_pipeline || {})[k] || {}).orders || []).filter(o => o.date >= st);
   return { n: orders.length, amount: Math.round(orders.reduce((s, o) => s + (+o.amount || 0), 0) * 100) / 100, orders };
-}
-function pipeStale() {
-  const all = Object.keys(PIPE).map(k => pipeBucket(k, true).orders.map(o => Object.assign({ k }, o))).flat();
-  return { n: all.length, amount: all.reduce((s, o) => s + (+o.amount || 0), 0), orders: all };
 }
 function pipelineCard() {
   const pl = S.fin.cfg.cash_pipeline; if (!pl) return '';
-  const stale = pipeStale();
   const cells = Object.entries(PIPE).map(([k, m]) => {
     const b = pipeBucket(k), old = b.orders.filter(pipeOld);
     return '<button class="card pipe ' + m.cls + '" data-pipe="' + k + '"' + (b.n ? '' : ' disabled') + '><span class="an">' + m.n + '</span><span class="at">' + m.d + '</span><b class="ab">' + finMoney(b.amount) + '</b><span class="ad">' + b.n + ' أوردر' + (old.length ? ' · <span class="neg">' + old.length + ' أقدم من شهر</span>' : '') + '</span></button>';
   }).join('');
   const due = pipeBucket('in_delivery').amount + pipeBucket('to_ship').amount;
   return '<div class="card pad pipe-box"><div class="fh">' + ic('bag') + ' <b>فلوس جاية من Shopify</b><span class="muted small">مش محسوبة في الأرصدة لحد ما تتحصّل · ' + finMoney(due, false) + ' متوقع</span></div><div class="pipe-grid">' + cells + '</div>' +
-    (stale.n ? '<div class="alert info small">' + ic('alert') + ' ' + stale.n + ' أوردر مفتوح من قبل ' + esc(ymName(finStart())) + ' (' + finMoney(stale.amount, false) + ') مش محسوبين. غالبًا اتسلّموا أو رجعوا ومحدش أرشفهم أو لغاهم في Shopify. <button class="linkbtn" data-pipe="stale">اعرضهم</button></div>' : '') +
     '<div class="muted small">الأوردر المؤرشف = اتدفع واتحصّل. لما تعلّم الأوردر مدفوع في Shopify، فلوسه بتنزل في الحساب لوحدها. آخر تحديث ' + fmtTime(pl.at) + '.</div></div>';
 }
 function openPipe(k) {
-  const isStale = k === 'stale', b = isStale ? pipeStale() : pipeBucket(k);
+  const b = pipeBucket(k);
   const rows = b.orders.slice().sort((x, y) => x.date < y.date ? -1 : 1), ship = k === 'in_delivery';
-  const title = isStale ? 'أوردرات مفتوحة قديمة' : PIPE[k].n;
-  const note = isStale ? 'أوردرات من قبل بداية الدفاتر ولسه مفتوحة في Shopify. لو اتحصّلت: علّمها مدفوعة وأرشفها. لو رجعت: الغيها. مش داخلة في أي رقم هنا.'
-    : PIPE[k].d + '. الأوردرات الأقدم من شهر غالبًا محتاجة متابعة: اتحصّلت ومتعلّمتش مدفوعة، أو رجعت ومتلغتش.';
+  const title = PIPE[k].n;
+  const note = PIPE[k].d + '. الأوردرات الأقدم من شهر غالبًا محتاجة متابعة: اتحصّلت ومتعلّمتش مدفوعة، أو رجعت ومتلغتش.';
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">' + title + ' · ' + b.n + ' أوردر</b></div><div class="sb">' +
     '<p class="muted small">' + note + '</p>' +
     '<div class="tscroll"><table class="pl"><thead><tr><th scope="col">الأوردر</th><th scope="col">اتعمل</th>' + (ship ? '<th scope="col">اتشحن</th>' : '') + '<th scope="col">الدفع</th><th scope="col" class="n">المبلغ</th></tr></thead><tbody>' +
-    rows.map(o => '<tr' + (pipeOld(o) && !isStale ? ' class="old"' : '') + '><th scope="row">' + esc(o.name) + (pipeOld(o) && !isStale ? ' <span class="pill badp">قديم</span>' : '') + '</th><td>' + esc(o.date) + '</td>' + (ship ? '<td>' + esc(o.shipped || '') + '</td>' : '') + '<td dir="auto" class="small">' + (isStale ? esc(PIPE[o.k].n) + ' · ' : '') + esc(o.gateway || '—') + '</td><td class="n">' + finMoney(o.amount, false) + '</td></tr>').join('') +
+    rows.map(o => '<tr' + (pipeOld(o) ? ' class="old"' : '') + '><th scope="row">' + esc(o.name) + (pipeOld(o) ? ' <span class="pill badp">قديم</span>' : '') + '</th><td>' + esc(o.date) + '</td>' + (ship ? '<td>' + esc(o.shipped || '') + '</td>' : '') + '<td dir="auto" class="small">' + esc(o.gateway || '—') + '</td><td class="n">' + finMoney(o.amount, false) + '</td></tr>').join('') +
     '<tr class="total"><th scope="row" colspan="' + (ship ? 4 : 3) + '">الإجمالي</th><td class="n">' + finMoney(b.amount, false) + '</td></tr></tbody></table></div></div>');
   $('#x').onclick = closeSheet;
 }

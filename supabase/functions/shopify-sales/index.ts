@@ -19,6 +19,7 @@
 //   to_ship        unfulfilled, money outstanding      -> COD orders nobody has shipped yet
 //   paid_unshipped unfulfilled, fully paid             -> customer paid, team hasn't prepared it
 // Archived orders are paid and collected, so they are not in the pipeline.
+// Open orders placed before start_month are ignored: the books start clean from that month.
 //
 // Callers: pg_cron through public.hq_fin_shopify_kick() with the x-sync-secret header (hq_private.fin_shopify_secret),
 // or a signed-in admin from the hub. Uses the same Shopify secrets as shopify-products.
@@ -130,6 +131,8 @@ async function pipeline(start: string) {
     for (const o of d.orders.nodes) {
       if (o.cancelledAt) continue;
       const owed = amt(o.totalOutstandingSet), got = amt(o.totalReceivedSet), fulfilled = /FULFILLED/.test(o.displayFulfillmentStatus) && o.displayFulfillmentStatus !== 'UNFULFILLED';
+      // Orders placed before the books start are left out entirely: their money is not tracked here.
+      if (cairoDay(o.createdAt).slice(0, 7) < start) continue;
       const b = owed > 0 ? (fulfilled ? out.in_delivery : out.to_ship) : (!fulfilled && got > 0 ? out.paid_unshipped : null);
       if (!b) continue;
       const a = owed > 0 ? owed : got;
