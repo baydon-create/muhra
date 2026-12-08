@@ -6,12 +6,14 @@
 //   anything else        -> other
 // Cancelled and test orders are left out (refused COD deliveries end up cancelled).
 // Refunds count against the month the order was placed in.
+// Cost of goods = each variant's unit cost in Shopify (Inventory -> Cost per item) x units kept after refunds.
+// Months before hq_fin_settings.start_month are never read.
 //
 // Callers: pg_cron through public.hq_fin_shopify_kick() with the x-sync-secret header (hq_private.fin_shopify_secret),
 // or a signed-in admin from the hub. Uses the same Shopify secrets as shopify-products.
 //
 // POST { months?: ['2026-12', …] } or { backfill: 12 }   (default: this month and last month, Cairo time)
-//   -> { months: [{ month, orders, net, skipped? }], note }
+//   -> { months: [{ month, orders, net, cogs, skipped? }], note }
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const CORS = {
@@ -69,8 +71,9 @@ async function gql(query: string, variables: Record<string, unknown> = {}): Prom
   throw new Error('Shopify is rate limiting; try again in a minute.');
 }
 
+// Small pages: nested line items count toward Shopify's query cost limit.
 const ORDERS = `query($q: String!, $after: String) {
-  orders(first: 250, after: $after, query: $q, sortKey: CREATED_AT) {
+  orders(first: 10, after: $after, query: $q, sortKey: CREATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
       sourceName test cancelledAt subtotalLineItemsQuantity
@@ -79,9 +82,29 @@ const ORDERS = `query($q: String!, $after: String) {
       totalShippingPriceSet { shopMoney { amount } }
       totalRefundedSet { shopMoney { amount } }
       totalRefundedShippingSet { shopMoney { amount } }
+      lineItems(first: 25) { nodes { title variantTitle currentQuantity variant { id } } }
     }
   }
 }`;
+
+const VARIANTS = `query($after: String) {
+  productVariants(first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id inventoryItem { unitCost { amount } } }
+  }
+}`;
+// variant id -> unit cost (0 when no cost is set)
+async function unitCosts() {
+  const map = new Map<string, number>();
+  let after: string | null = null;
+  for (let page = 0; page < 60; page++) {
+    const d = await gql(VARIANTS, { after });
+    for (const v of d.productVariants.nodes) map.set(v.id, Number(v.inventoryItem?.unitCost?.amount ?? 0) || 0);
+    if (!d.productVariants.pageInfo.hasNextPage) break;
+    after = d.productVariants.pageInfo.endCursor;
+  }
+  return map;
+}
 
 const ym = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit' }).format(d).slice(0, 7);
 function addMonths(m: string, n: number) {
@@ -99,18 +122,18 @@ function channelOf(src: string | null) {
   return 'other';
 }
 
-type Tot = { orders: number; units: number; gross: number; discounts: number; returns_value: number; returned_orders: number; shipping_collected: number };
-async function monthTotals(m: string) {
+type Tot = { orders: number; units: number; gross: number; discounts: number; returns_value: number; returned_orders: number; shipping_collected: number; cogs: number; cogs_missing_units: number };
+async function monthTotals(m: string, costs: Map<string, number>, missing: Map<string, number>) {
   const q = `created_at:>=${m}-01 created_at:<${addMonths(m, 1)}-01 test:false`;   // dates are read in the shop's time zone
   const by: Record<string, Tot> = {};
   let after: string | null = null, seen = 0;
-  for (let page = 0; page < 80; page++) {
+  for (let page = 0; page < 200; page++) {
     const d = await gql(ORDERS, { q, after });
     for (const o of d.orders.nodes) {
       seen++;
       if (o.test || o.cancelledAt) continue;
       const c = channelOf(o.sourceName);
-      const t = by[c] ??= { orders: 0, units: 0, gross: 0, discounts: 0, returns_value: 0, returned_orders: 0, shipping_collected: 0 };
+      const t = by[c] ??= { orders: 0, units: 0, gross: 0, discounts: 0, returns_value: 0, returned_orders: 0, shipping_collected: 0, cogs: 0, cogs_missing_units: 0 };
       const disc = amt(o.totalDiscountsSet), refunded = amt(o.totalRefundedSet), refShip = amt(o.totalRefundedShippingSet);
       t.orders++;
       t.units += o.subtotalLineItemsQuantity || 0;
@@ -119,6 +142,17 @@ async function monthTotals(m: string) {
       t.shipping_collected += Math.max(0, amt(o.totalShippingPriceSet) - refShip);
       const itemsRefunded = Math.max(0, refunded - refShip);
       if (itemsRefunded > 0) { t.returns_value += itemsRefunded; t.returned_orders++; }
+      for (const li of o.lineItems?.nodes ?? []) {
+        const q = li.currentQuantity || 0;           // after refunds and removals: returned pieces go back to stock
+        if (!q) continue;
+        const cost = li.variant ? costs.get(li.variant.id) ?? 0 : 0;
+        if (cost > 0) t.cogs += cost * q;
+        else {
+          t.cogs_missing_units += q;
+          const name = [li.title, li.variantTitle].filter(Boolean).join(' / ');
+          missing.set(name, (missing.get(name) ?? 0) + q);
+        }
+      }
     }
     if (!d.orders.pageInfo.hasNextPage) return { by, seen, complete: true };
     after = d.orders.pageInfo.endCursor;
@@ -151,7 +185,9 @@ Deno.serve(async (req) => {
   const back = Math.min(24, Math.max(0, Number(body.backfill) || 0));
   if (back) months = Array.from({ length: back }, (_, i) => addMonths(now, -i));
   if (!months.length) months = [now, addMonths(now, -1)];
-  months = [...new Set(months)].slice(0, 24).sort();
+  const { data: cfg } = await db.from('hq_fin_settings').select('start_month').eq('id', 1).maybeSingle();
+  const start = String(cfg?.start_month || '2026-11-01').slice(0, 7);
+  months = [...new Set(months)].filter((m) => m >= start).slice(0, 24).sort();
 
   const stamp = new Date().toISOString();
   try {
@@ -162,17 +198,20 @@ Deno.serve(async (req) => {
     if (!scopes.includes('read_orders')) throw new Error('The Shopify app needs the read_orders permission.');
     const allOrders = scopes.includes('read_all_orders');
     const cutoff = new Date(Date.now() - 60 * 86400_000);
-    const out: { month: string; orders?: number; net?: number; skipped?: string }[] = [];
+    const out: { month: string; orders?: number; net?: number; cogs?: number; skipped?: string }[] = [];
+    const costs = months.length ? await unitCosts() : new Map<string, number>();
+    const missing = new Map<string, number>();   // products sold without a cost, for the hub to list
 
     for (const m of months) {
       const monthStart = new Date(`${m}-01T00:00:00+02:00`);
       if (!allOrders && monthStart < cutoff) { out.push({ month: m, skipped: 'older than 60 days' }); continue; }
-      const { by, complete } = await monthTotals(m);
+      const { by, complete } = await monthTotals(m, costs, missing);
       if (!complete) { out.push({ month: m, skipped: 'too many orders to read in one run' }); continue; }
       const rows = Object.entries(by).map(([channel, t]) => ({
         month: `${m}-01`, channel, source: 'shopify', synced_at: stamp, updated_at: stamp, created_by: 'shopify',
         orders: t.orders, units: t.units, gross: r2(t.gross), discounts: r2(t.discounts), returns_value: r2(t.returns_value),
         returned_orders: t.returned_orders, shipping_collected: r2(t.shipping_collected),
+        cogs: r2(t.cogs), cogs_missing_units: t.cogs_missing_units,
       }));
       if (rows.length) {
         const { error } = await db.from('hq_fin_sales').upsert(rows, { onConflict: 'month,channel,source' });
@@ -184,14 +223,15 @@ Deno.serve(async (req) => {
       if (keep.length) del = del.not('channel', 'in', `(${keep.join(',')})`);
       const { error: de } = await del;
       if (de) throw de;
-      out.push({ month: m, orders: rows.reduce((a, r) => a + r.orders, 0), net: r2(rows.reduce((a, r) => a + r.gross - r.discounts - r.returns_value, 0)) });
+      out.push({ month: m, orders: rows.reduce((a, r) => a + r.orders, 0), net: r2(rows.reduce((a, r) => a + r.gross - r.discounts - r.returns_value, 0)), cogs: r2(rows.reduce((a, r) => a + r.cogs, 0)) });
     }
 
     const skipped = out.filter((x) => x.skipped);
     const note = skipped.length && !allOrders
       ? `Shopify only shares the last 60 days of orders with this app. To bring older months in, add the read_all_orders permission to the app.`
       : null;
-    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note }).eq('id', 1);
+    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note,
+      cost_missing: [...missing].map(([title, units]) => ({ title, units })).sort((a, b) => b.units - a.units).slice(0, 50) }).eq('id', 1);
     return json({ months: out, note });
   } catch (e) {
     const msg = String((e as Error)?.message || e).slice(0, 400);
