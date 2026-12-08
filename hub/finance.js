@@ -6,14 +6,14 @@
    (supabase/migrations/20261208_hq_finance.sql). */
 
 /* ───────── CATALOG ───────── */
-const FIN_GROUPS = { cogs: 'تكلفة البضاعة المباعة', fulfil: 'الشحن والتغليف والمرتجعات', marketing: 'التسويق والمحتوى', ops: 'التشغيل والمصاريف العامة' };
+const FIN_GROUPS = { cogs: 'إنتاج ومشتريات بضاعة (مخزون)', fulfil: 'الشحن والتغليف والمرتجعات', marketing: 'التسويق والمحتوى', ops: 'التشغيل والمصاريف العامة' };
 const EXP_CATS = [
   { k: 'fabric', n: 'أقمشة وخامات', g: 'cogs' },
   { k: 'cmt', n: 'خياطة وتصنيع (الورشة)', g: 'cogs' },
   { k: 'trims', n: 'إكسسوارات وتشطيب (زراير، سوست، ليبلز)', g: 'cogs' },
   { k: 'print', n: 'طباعة وتطريز', g: 'cogs' },
   { k: 'stock', n: 'شراء بضاعة جاهزة', g: 'cogs' },
-  { k: 'samples', n: 'عينات وباترونات', g: 'cogs' },
+  { k: 'samples', n: 'عينات وباترونات', g: 'ops' },
   { k: 'packaging', n: 'تغليف وشنط وكروت شكر', g: 'fulfil' },
   { k: 'shipping', n: 'شحن للعملاء', g: 'fulfil' },
   { k: 'cod', n: 'رسوم التحصيل (COD)', g: 'fulfil' },
@@ -44,6 +44,8 @@ const FIN_ROUTES = ['finance', 'expenses', 'payroll'];
 
 /* ───────── HELPERS ───────── */
 const thisYm = () => today().slice(0, 7);
+/* The books start here (settings): earlier months are not shown or counted. */
+const finStart = () => String((S.fin && S.fin.cfg && S.fin.cfg.start_month) || '2026-11-01').slice(0, 7);
 const ymOf = d => String(d || '').slice(0, 7);
 const ymAdd = (ym, n) => { let y = +ym.slice(0, 4), m = +ym.slice(5) + n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + '-' + pad(m); };
 const ymName = ym => AR_MONTHS[+ym.slice(5) - 1] + ' ' + ym.slice(0, 4);
@@ -95,6 +97,7 @@ function loadFin(force) {
     S.fin.missing = false; S.fin.error = false;
     [S.fin.sales, S.fin.exp, S.fin.emps, S.fin.pay] = r.slice(0, 4).map(x => x.data || []);
     S.fin.cfg = Object.assign({ tax_rate: 22.5, budgets: {} }, r[4].data || {});
+    if (S.fin.ym < finStart()) S.fin.ym = finStart();
   })();
   return S.fin.loading;
 }
@@ -104,6 +107,40 @@ async function finSave(q, okMsg) {
   await loadFin(true); renderAll(); if (okMsg) toast(okMsg, 1200);
   return true;
 }
+/* Shopify sync: the shopify-sales edge function writes source='shopify' rows. It also runs hourly by cron. */
+function shopifyMonths(ym) { const now = today().slice(0, 7), set = new Set([now, ymAdd(now, -1)]); if (ym && ym <= now) set.add(ym); return [...set]; }
+async function syncShopify(opts) {
+  opts = opts || {};
+  if (S.fin.syncing) return false;
+  S.fin.syncing = true; if (!opts.quiet) renderAll();
+  let ok = false;
+  try {
+    const body = opts.backfill ? { backfill: opts.backfill } : { months: opts.months || shopifyMonths(S.fin.ym) };
+    const { data, error } = await sb.functions.invoke('shopify-sales', { body });
+    if (error || (data && data.error)) { console.warn('shopify sync', error || data.error); if (!opts.quiet) toast('مزامنة Shopify فشلت — هنحاول تاني تلقائي', 3000); }
+    else { ok = true; if (!opts.quiet) toast('اتحدثت مبيعات Shopify', 1200); }
+  } catch (e) { console.warn('shopify sync', e); if (!opts.quiet) toast('مزامنة Shopify فشلت', 3000); }
+  S.fin.syncing = false; S.fin.autoSynced = true;
+  await loadFin(true); renderAll();
+  return ok;
+}
+/* Once per session: refresh if the last sync is older than 30 minutes. */
+function autoSyncShopify() {
+  const f = S.fin;
+  if (f.autoSynced || f.syncing || !f.loaded || f.missing || f.error || !isAdmin()) return;
+  f.autoSynced = true;
+  const last = f.cfg.shopify_synced_at ? Date.parse(f.cfg.shopify_synced_at) : 0;
+  if (Date.now() - last > 30 * 60 * 1000) syncShopify({ quiet: true });
+}
+function shopifyStatus() {
+  const f = S.fin, cfg = f.cfg;
+  const when = cfg.shopify_synced_at ? 'آخر مزامنة ' + fmtTime(cfg.shopify_synced_at) : 'لسه متزامنش';
+  const err = cfg.shopify_error ? ' <span class="neg">· آخر محاولة فشلت</span>' : '';
+  const note = cfg.shopify_note ? ' <span class="muted">· ' + esc(cfg.shopify_note) + '</span>' : '';
+  return '<div class="fin-sync noprint" role="status">' + ic('bag') + '<span class="grow">مبيعات Shopify بتتسحب تلقائي كل ساعة · ' + when + err + note + '</span>' +
+    '<button class="btn sm ghost" id="plSync"' + (f.syncing ? ' disabled aria-busy="true"' : '') + '>' + ic('repeat') + (f.syncing ? ' جاري المزامنة…' : ' زامن دلوقتي') + '</button></div>';
+}
+
 /* Ready to draw? Otherwise shows loading, setup or error, and returns false. */
 function finGate(v) {
   if (!isAdmin()) { v.innerHTML = '<div class="empty">الصفحة دي للمديرين بس</div>'; return false; }
@@ -139,6 +176,7 @@ function periodName(ym, p) {
   return ymName(ym);
 }
 function finCalc(months) {
+  const st = finStart(); months = months.filter(m => m >= st);
   const set = new Set(months), f = S.fin;
   const sales = f.sales.filter(r => set.has(ymOf(r.month)));
   const o = { months, gross: sumBy(sales, 'gross'), discounts: sumBy(sales, 'discounts'), returns: sumBy(sales, 'returns_value'), shipping: sumBy(sales, 'shipping_collected'),
@@ -147,12 +185,15 @@ function finCalc(months) {
   f.exp.forEach(e => { if (!set.has(ymOf(e.spent_on))) return; const k = ECM[e.category] ? e.category : 'misc', a = +e.amount || 0; o.byCat[k] = (o.byCat[k] || 0) + a; o.grp[ECM[k].g] += a; });
   o.payroll = f.pay.filter(p => set.has(ymOf(p.period))).reduce((a, p) => a + payCalc(p).cost, 0);
   o.netSales = o.gross - o.discounts - o.returns; o.revenue = o.netSales + o.shipping;
-  o.cogs = o.grp.cogs; o.gp = o.revenue - o.cogs;
+  // Cost of goods = cost per item (Shopify) x pieces sold and kept. Fabric, workshop and stock purchases go into
+  // inventory, so they are listed under the statement but not subtracted again.
+  o.cogs = sumBy(sales, 'cogs'); o.cogsMissing = sumBy(sales, 'cogs_missing_units'); o.purchases = o.grp.cogs;
+  o.gp = o.revenue - o.cogs;
   o.opex = o.grp.fulfil + o.grp.marketing + o.grp.ops + o.payroll;
   o.ebit = o.gp - o.opex;
   o.taxRate = +f.cfg.tax_rate || 0; o.tax = o.ebit > 0 ? o.ebit * o.taxRate / 100 : 0; o.net = o.ebit - o.tax;
   o.ads = AD_CATS.reduce((a, k) => a + (o.byCat[k] || 0), 0);
-  o.any = sales.length > 0 || o.cogs > 0 || o.opex > 0;
+  o.any = sales.length > 0 || o.cogs > 0 || o.opex > 0 || o.purchases > 0;
   return o;
 }
 function delta(cur, prev, goodUp = true) {
@@ -166,7 +207,7 @@ const fkpi = (label, value, sub, cls) => '<div class="card fkpi' + (cls ? ' ' + 
 /* ───────── SHARED: month bar ───────── */
 function finBar(withPeriod, actions) {
   const f = S.fin, title = withPeriod ? periodName(f.ym, f.period) : ymName(f.ym);
-  return '<div class="fin-bar noprint"><div class="mnav"><button class="btn sm ghost" data-ym="-1" aria-label="الفترة اللي قبل">' + ic('chevR', 18) + '</button>' +
+  return '<div class="fin-bar noprint"><div class="mnav"><button class="btn sm ghost" data-ym="-1" aria-label="الفترة اللي قبل"' + (f.ym <= finStart() ? ' disabled' : '') + '>' + ic('chevR', 18) + '</button>' +
     '<b aria-live="polite">' + esc(title) + '</b><button class="btn sm ghost" data-ym="1" aria-label="الفترة اللي بعد"' + (f.ym >= thisYm() ? ' disabled' : '') + '>' + ic('chevL', 18) + '</button></div>' +
     (withPeriod ? '<div class="seg" role="tablist" aria-label="الفترة">' + [['m', 'شهر'], ['q', 'ربع سنة'], ['y', 'من أول السنة']].map(([k, n]) => '<button role="tab" aria-selected="' + (f.period === k) + '" class="' + (f.period === k ? 'on' : '') + '" data-per="' + k + '">' + n + '</button>').join('') + '</div>' : '') +
     '<div class="sp"></div><div class="fin-act">' + (actions || '') + '</div></div>';
@@ -174,7 +215,7 @@ function finBar(withPeriod, actions) {
 function bindFinBar(v, withPeriod) {
   $$('[data-ym]', v).forEach(b => b.onclick = () => {
     const step = withPeriod ? ({ m: 1, q: 3, y: 12 })[S.fin.period] : 1;
-    S.fin.ym = ymAdd(S.fin.ym, +b.dataset.ym * step); if (S.fin.ym > thisYm()) S.fin.ym = thisYm(); renderAll();
+    S.fin.ym = ymAdd(S.fin.ym, +b.dataset.ym * step); if (S.fin.ym > thisYm()) S.fin.ym = thisYm(); if (S.fin.ym < finStart()) S.fin.ym = finStart(); renderAll();
   });
   $$('[data-per]', v).forEach(b => b.onclick = () => { S.fin.period = b.dataset.per; renderAll(); });
 }
@@ -190,7 +231,8 @@ function plRows(c, p) {
   line('sub', 'صافي المبيعات', c.netSales, p.netSales);
   line('line', 'مصاريف شحن محصّلة من العملاء', c.shipping, p.shipping);
   line('total', 'إجمالي الإيرادات', c.revenue, p.revenue);
-  line('sec', FIN_GROUPS.cogs); catLines('cogs');
+  line('sec', 'تكلفة البضاعة المباعة');
+  line('line', 'تكلفة القطع المباعة (تكلفة المنتج في Shopify × القطع)', -c.cogs, -p.cogs, 1);
   line('sub', 'إجمالي تكلفة البضاعة', -c.cogs, -p.cogs);
   line('total', 'مجمل الربح', c.gp, p.gp);
   line('sec', 'المصروفات التشغيلية');
@@ -201,7 +243,14 @@ function plRows(c, p) {
   line('total', 'الربح التشغيلي', c.ebit, p.ebit);
   line('line', 'ضريبة دخل تقديرية (' + c.taxRate + '% من الربح)', -c.tax, -p.tax);
   line('grand', 'صافي الربح', c.net, p.net);
+  if (c.purchases || p.purchases) { line('sec', 'للعلم: ' + FIN_GROUPS.cogs); catLines('cogs'); line('memo', 'إجمالي الإنتاج والمشتريات (مش محسوب في الربح)', -c.purchases, -p.purchases); }
   return R;
+}
+function costMissingNote(c) {
+  if (!c.cogsMissing) return '';
+  const list = (S.fin.cfg.cost_missing || []).slice(0, 12);
+  return '<div class="alert warn fin-miss">' + ic('alert') + '<div><b>' + c.cogsMissing + ' قطعة اتباعت من غير تكلفة في Shopify</b>، فتكلفة البضاعة أقل من الحقيقة والربح أعلى. افتح المنتج في Shopify وحط «Cost per item»، والقائمة هتتصلح في المزامنة الجاية.' +
+    (list.length ? '<ul class="miss-list">' + list.map(x => '<li>' + esc(x.title) + ' <span class="muted">× ' + (+x.units || 0) + '</span></li>').join('') + '</ul>' : '') + '</div></div>';
 }
 function plTable(c, p) {
   const rows = plRows(c, p);
@@ -209,13 +258,13 @@ function plTable(c, p) {
   return '<div class="card fin-pl"><table class="tb pl"><caption class="sr">قائمة الدخل لفترة ' + esc(periodName(S.fin.ym, S.fin.period)) + '</caption><thead><tr><th scope="col">البند</th><th scope="col" class="n">الفترة دي</th><th scope="col" class="n">% من الإيراد</th><th scope="col" class="n hm">الفترة اللي قبل</th><th scope="col" class="n hm">التغيير</th></tr></thead><tbody>' +
     rows.map(r => r.k === 'sec' ? '<tr class="sec"><th colspan="5" scope="rowgroup">' + r.l + '</th></tr>' :
       '<tr class="' + r.k + (r.ind ? ' ind' : '') + '"><th scope="row">' + esc(r.l) + '</th><td class="n">' + finMoney(r.a, false) + '</td><td class="n pc">' + pc(Math.abs(r.a)) + '</td><td class="n hm">' + finMoney(r.b, false) + '</td><td class="n hm">' + delta(r.a, r.b, true) + '</td></tr>').join('') +
-    '</tbody></table><div class="muted small fin-note">المبالغ بالجنيه المصري. الأرقام بين قوسين خصم أو خسارة. المرتبات بتتحسب من صفحة المرتبات تلقائي.</div></div>';
+    '</tbody></table><div class="muted small fin-note">المبالغ بالجنيه المصري. الأرقام بين قوسين خصم أو خسارة. المرتبات بتتحسب من صفحة المرتبات تلقائي. تكلفة البضاعة من خانة «Cost per item» لكل منتج في Shopify؛ مصاريف الإنتاج والقماش بتدخل المخزون ومش بتتخصم تاني.</div>' + costMissingNote(c) + '</div>';
 }
 function finTrend(endYm) {
-  const months = Array.from({ length: 6 }, (_, i) => ymAdd(endYm, i - 5));
+  const months = Array.from({ length: 6 }, (_, i) => ymAdd(endYm, i - 5)).filter(m => m >= finStart()), n = months.length;
   const d = months.map(m => { const c = finCalc([m]); return { m, rev: c.revenue, cost: c.cogs + c.opex, net: c.net }; });
   const hi = Math.max(1, ...d.map(x => Math.max(x.rev, x.cost, x.net))), lo = Math.min(0, ...d.map(x => x.net));
-  const W = 600, H = 210, pt = 12, pb = 30, ch = H - pt - pb, cw = W / 6, y = v => pt + (hi - v) / (hi - lo) * ch, z = y(0);
+  const W = 600, H = 210, pt = 12, pb = 30, ch = H - pt - pb, cw = W / n, y = v => pt + (hi - v) / (hi - lo) * ch, z = y(0);
   let g = '<line x1="0" x2="' + W + '" y1="' + z + '" y2="' + z + '" class="zero"/>';
   const pts = [];
   d.forEach((x, i) => {
@@ -226,15 +275,15 @@ function finTrend(endYm) {
     pts.push([cx, y(x.net), x]);
   });
   g += '<polyline class="l-net" points="' + pts.map(q => q[0] + ',' + q[1]).join(' ') + '"/>' + pts.map(q => '<circle class="p-net' + (q[2].net < 0 ? ' neg' : '') + '" cx="' + q[0] + '" cy="' + q[1] + '" r="4"><title>' + ymName(q[2].m) + ' · صافي الربح ' + plain(q[2].net) + '</title></circle>').join('');
-  return '<figure class="card ftrend"><figcaption><b>آخر ٦ شهور</b><span class="lg"><i class="k-rev"></i>الإيرادات</span><span class="lg"><i class="k-cost"></i>التكاليف</span><span class="lg"><i class="k-net"></i>صافي الربح</span></figcaption>' +
-    '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="الإيرادات والتكاليف وصافي الربح لآخر ستة شهور: ' + d.map(x => ymName(x.m) + ' صافي ' + plain(x.net)).join('، ') + '">' + g + '</svg></figure>';
+  return '<figure class="card ftrend"><figcaption><b>' + (n < 6 ? 'من بداية الدفاتر' : 'آخر ٦ شهور') + '</b><span class="lg"><i class="k-rev"></i>الإيرادات</span><span class="lg"><i class="k-cost"></i>التكاليف</span><span class="lg"><i class="k-net"></i>صافي الربح</span></figcaption>' +
+    '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="الإيرادات والتكاليف وصافي الربح بالشهر: ' + d.map(x => ymName(x.m) + ' صافي ' + plain(x.net)).join('، ') + '">' + g + '</svg></figure>';
 }
 /* Health checks with ranges usual for an online fashion brand. */
 function finChecks(c) {
   if (!c.revenue) return '';
   const out = [], add = (lvl, t, d) => out.push('<li class="chk-' + lvl + '"><span class="dotc" aria-hidden="true"></span><div><b>' + t + '</b><div class="muted small">' + d + '</div></div><span class="sr">' + ({ ok: 'كويس', warn: 'محتاج متابعة', bad: 'محتاج تدخل' })[lvl] + '</span></li>');
   const gm = c.gp / c.revenue * 100;
-  add(gm >= 55 ? 'ok' : gm >= 45 ? 'warn' : 'bad', 'هامش مجمل الربح ' + fmtPct(gm), 'المعتاد لبراندات الملابس أونلاين 55–65%. لو أقل: راجع التسعير، سعر متر القماش، أو تكلفة الورشة للقطعة.');
+  add(c.cogsMissing ? 'warn' : gm >= 55 ? 'ok' : gm >= 45 ? 'warn' : 'bad', 'هامش مجمل الربح ' + fmtPct(gm), (c.cogsMissing ? 'تقريبي: ' + c.cogsMissing + ' قطعة مالهاش تكلفة في Shopify. ' : '') + 'المعتاد لبراندات الملابس أونلاين 55–65%. لو أقل: راجع التسعير، سعر متر القماش، أو تكلفة الورشة للقطعة.');
   if (c.orders) { const rr = c.returned / c.orders * 100; add(rr <= 10 ? 'ok' : rr <= 18 ? 'warn' : 'bad', 'نسبة المرتجعات ' + fmtPct(rr), 'أغلب مرتجعات الملابس بسبب المقاس. جدول مقاسات لكل موديل، طول وقياسات الموديل في الصور، وفيديو للخامة بيقللوها.'); }
   const mk = c.grp.marketing / c.revenue * 100;
   add(mk <= 20 ? 'ok' : mk <= 30 ? 'warn' : 'bad', 'التسويق ' + fmtPct(mk) + ' من الإيراد', '15–25% طبيعي في مرحلة النمو. أعلى من 30% لفترة طويلة بياكل الربح.');
@@ -257,12 +306,13 @@ function viewFinance(v) {
   if (!finGate(v)) return;
   const f = S.fin, cur = periodMonths(f.ym, f.period), c = finCalc(cur), p = finCalc(prevPeriod(f.ym, f.period));
   const thisMonthSales = f.sales.filter(r => ymOf(r.month) === f.ym).length;
+  autoSyncShopify();
   const acts = '<button class="btn sm" id="plSales">' + ic('bag') + ' مبيعات ' + esc(AR_MONTHS[+f.ym.slice(5) - 1]) + '</button>' +
     '<button class="btn sm ghost" id="plCsv" aria-label="تحميل CSV">' + ic('download') + '<span class="hm">CSV</span></button>' +
     '<button class="btn sm ghost" id="plPrint" aria-label="طباعة أو PDF">' + ic('printer') + '<span class="hm">طباعة</span></button>' +
     '<button class="btn sm ghost" id="plCfg" aria-label="إعدادات المالية">' + ic('key') + '<span class="hm">الإعدادات</span></button>';
-  v.innerHTML = '<div class="print-only fin-ph"><b>Muhra · قائمة الدخل</b><span>' + esc(periodName(f.ym, f.period)) + '</span></div>' + finBar(true, acts) +
-    (!thisMonthSales && f.period === 'm' ? '<div class="alert info fin-nudge noprint">' + ic('alert') + ' لسه مفيش مبيعات مسجلة لشهر ' + esc(AR_MONTHS[+f.ym.slice(5) - 1]) + '. <button class="linkbtn" id="plSales2">سجّلها من Shopify والقنوات التانية</button></div>' : '') +
+  v.innerHTML = '<div class="print-only fin-ph"><b>Muhra · قائمة الدخل</b><span>' + esc(periodName(f.ym, f.period)) + '</span></div>' + finBar(true, acts) + shopifyStatus() +
+    (!thisMonthSales && f.period === 'm' ? '<div class="alert info fin-nudge noprint">' + ic('alert') + ' مفيش مبيعات لشهر ' + esc(AR_MONTHS[+f.ym.slice(5) - 1]) + ' لسه. Shopify بيتسحب لوحده؛ <button class="linkbtn" id="plSales2">ضيف مبيعات المعارض والجملة يدوي</button></div>' : '') +
     '<div class="kpis k4 fin-kpis">' +
       fkpi('صافي المبيعات', finMoney(c.netSales), delta(c.netSales, p.netSales) + (c.orders ? ' <span>' + c.orders + ' أوردر · متوسط ' + plain(c.netSales / c.orders) + '</span>' : '')) +
       fkpi('مجمل الربح', finMoney(c.gp), (c.revenue ? 'هامش ' + fmtPct(c.gp / c.revenue * 100) + ' ' : '') + delta(c.gp, p.gp)) +
@@ -270,22 +320,31 @@ function viewFinance(v) {
       fkpi('المصروفات الكلية', finMoney(c.cogs + c.opex), delta(c.cogs + c.opex, p.cogs + p.opex, false)) +
     '</div>' +
     (c.any || p.any ? '<div class="fin-grid">' + finTrend(f.period === 'm' ? f.ym : cur[cur.length - 1]) + finChecks(c) + channelMix(c) + '</div>' + plTable(c, p)
-      : '<div class="empty fin-empty"><b>ابدأ القائمة المالية</b><p>سجّل مبيعات الشهر، وأضف المصروفات من صفحة المصروفات، وجهّز المرتبات. القائمة بتتبني لوحدها.</p><div class="row wrap" style="justify-content:center"><button class="btn pri" id="plSales3">' + ic('bag') + ' سجّل المبيعات</button><button class="btn" data-go2="expenses">' + ic('wallet') + ' المصروفات</button><button class="btn" data-go2="payroll">' + ic('payroll') + ' المرتبات</button></div></div>');
+      : '<div class="empty fin-empty"><b>ابدأ القائمة المالية</b><p>مبيعات Shopify بتتسحب تلقائي. ضيف المبيعات التانية، والمصروفات من صفحة المصروفات، وجهّز المرتبات. القائمة بتتبني لوحدها.</p><div class="row wrap" style="justify-content:center"><button class="btn pri" id="plSales3">' + ic('bag') + ' مبيعات يدوي</button><button class="btn" data-go2="expenses">' + ic('wallet') + ' المصروفات</button><button class="btn" data-go2="payroll">' + ic('payroll') + ' المرتبات</button></div></div>');
   bindFinBar(v, true);
   ['#plSales', '#plSales2', '#plSales3'].forEach(q => { const b = $(q, v); if (b) b.onclick = () => openSales(f.ym); });
   $$('[data-go2]', v).forEach(b => b.onclick = () => go(b.dataset.go2));
   $('#plPrint').onclick = () => window.print();
   $('#plCfg').onclick = openFinSettings;
+  $('#plSync').onclick = () => syncShopify();
   $('#plCsv').onclick = () => csvDownload('muhra-pnl-' + cur[0] + (cur.length > 1 ? '_' + cur[cur.length - 1] : '') + '.csv',
     [['البند', periodName(f.ym, f.period), 'الفترة اللي قبل']].concat(plRows(c, p).map(r => r.k === 'sec' ? [r.l, '', ''] : [r.l, Math.round(r.a), Math.round(r.b)])));
 }
 
-/* Sales for one month: a card per channel. */
+/* Sales for one month. Shopify rows are read-only; the rest are typed in per channel. */
 function openSales(ym) {
-  const rows = Object.fromEntries(S.fin.sales.filter(r => ymOf(r.month) === ym).map(r => [r.channel, r]));
-  const F = [['orders', 'عدد الأوردرات'], ['units', 'عدد القطع'], ['gross', 'إجمالي المبيعات (ج.م)'], ['discounts', 'خصومات وكوبونات'], ['returns_value', 'قيمة المرتجعات'], ['returned_orders', 'أوردرات مرتجعة'], ['shipping_collected', 'شحن محصّل من العملاء']];
-  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">مبيعات ' + esc(ymName(ym)) + '</b></div><div class="sb">' +
-    '<p class="muted small">من Shopify: Analytics ← Reports ← Sales over time للشهر. القنوات التانية (الدايركت والمعارض) من دفترها. سيب الخانة فاضية لو مفيش.</p>' +
+  const mine = S.fin.sales.filter(r => ymOf(r.month) === ym);
+  const shop = mine.filter(r => r.source === 'shopify');
+  const rows = Object.fromEntries(mine.filter(r => (r.source || 'manual') === 'manual').map(r => [r.channel, r]));
+  const F = [['orders', 'عدد الأوردرات'], ['units', 'عدد القطع'], ['gross', 'إجمالي المبيعات (ج.م)'], ['discounts', 'خصومات وكوبونات'], ['returns_value', 'قيمة المرتجعات'], ['returned_orders', 'أوردرات مرتجعة'], ['shipping_collected', 'شحن محصّل من العملاء'], ['cogs', 'تكلفة القطع المباعة']];
+  const shopBox = shop.length
+    ? '<div class="card pad chbox shopbox"><div class="row"><b class="grow">' + ic('bag') + ' من Shopify (تلقائي)</b><span class="muted small">' + (S.fin.cfg.shopify_synced_at ? fmtTime(S.fin.cfg.shopify_synced_at) : '') + '</span></div>' +
+      '<div class="tscroll"><table class="pl shopt"><thead><tr><th>القناة</th><th>أوردرات</th><th>إجمالي</th><th>خصومات</th><th>مرتجعات</th><th>شحن</th><th>تكلفة البضاعة</th></tr></thead><tbody>' +
+      shop.map(r => '<tr><td>' + esc(CHANNELS[r.channel] || r.channel) + '</td><td>' + (+r.orders || 0) + '</td><td>' + plain(+r.gross || 0) + '</td><td>' + plain(+r.discounts || 0) + '</td><td>' + plain(+r.returns_value || 0) + '</td><td>' + plain(+r.shipping_collected || 0) + '</td><td>' + plain(+r.cogs || 0) + (+r.cogs_missing_units ? ' <span class="badc" title="قطع من غير تكلفة">(' + r.cogs_missing_units + ' ناقص)</span>' : '') + '</td></tr>').join('') +
+      '</tbody></table></div><div class="muted small">بتتحدث كل ساعة. الإلغاءات مش محسوبة، والمرتجعات بتتحسب على شهر الأوردر.</div></div>'
+    : '<div class="alert info">' + ic('alert') + ' مفيش أوردرات Shopify متزامنة للشهر ده. دوس "زامن دلوقتي" في صفحة القائمة.</div>';
+  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">مبيعات ' + esc(ymName(ym)) + '</b></div><div class="sb">' + shopBox +
+    '<div class="sectitle">مبيعات برة Shopify</div><p class="muted small">المعارض والجملة والبيع المباشر اللي مااتسجلش على Shopify. متكررش أرقام Shopify هنا. سيب الخانة فاضية لو مفيش.</p>' +
     Object.entries(CHANNELS).map(([k, n]) => { const r = rows[k] || {}; return '<fieldset class="card pad chbox"><legend>' + n + '</legend><div class="g3">' + F.map(([fk, fl]) => '<div><label class="lb" for="s_' + k + '_' + fk + '">' + fl + '</label>' + numInp('s_' + k + '_' + fk, r[fk] ? Math.round(+r[fk] * 100) / 100 : '') + '</div>').join('') + '</div></fieldset>'; }).join('') +
     '</div><div class="sf"><button class="btn pri" id="sSave">حفظ</button><button class="btn ghost" id="sCancel">إلغاء</button></div>');
   $('#x').onclick = closeSheet; $('#sCancel').onclick = closeSheet;
@@ -293,13 +352,13 @@ function openSales(ym) {
     const btn = $('#sSave'); btn.disabled = true; btn.textContent = 'جاري الحفظ…';
     const up = [], del = [];
     Object.keys(CHANNELS).forEach(k => {
-      const rec = { month: ym + '-01', channel: k, created_by: S.me.id, updated_at: new Date().toISOString() };
+      const rec = { month: ym + '-01', channel: k, source: 'manual', created_by: S.me.id, updated_at: new Date().toISOString() };
       F.forEach(([fk]) => { const n = toNum($('#s_' + k + '_' + fk).value); rec[fk] = /orders|units/.test(fk) ? Math.max(0, Math.round(n)) : Math.max(0, Math.round(n * 100) / 100); });
       if (F.some(([fk]) => rec[fk] > 0)) up.push(rec); else if (rows[k]) del.push(rows[k].id);
     });
     let ok = true;
-    if (up.length) { const { error } = await sb.from('hq_fin_sales').upsert(up, { onConflict: 'month,channel' }); if (error) { ok = false; console.error(error); } }
-    if (ok && del.length) { const { error } = await sb.from('hq_fin_sales').delete().in('id', del); if (error) { ok = false; console.error(error); } }
+    if (up.length) { const { error } = await sb.from('hq_fin_sales').upsert(up, { onConflict: 'month,channel,source' }); if (error) { ok = false; console.error(error); } }
+    if (ok && del.length) { const { error } = await sb.from('hq_fin_sales').delete().in('id', del).eq('source', 'manual'); if (error) { ok = false; console.error(error); } }
     if (!ok) { btn.disabled = false; btn.textContent = 'حفظ'; return toast('لم يتم الحفظ — حاول مرة أخرى', 3000); }
     closeSheet(); await loadFin(true); renderAll(); toast('اتسجلت المبيعات', 1200);
   };
@@ -307,17 +366,29 @@ function openSales(ym) {
 function openFinSettings() {
   const cfg = S.fin.cfg, b = cfg.budgets || {};
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">إعدادات المالية</b></div><div class="sb">' +
+    '<label class="lb" for="cStart">بداية الدفاتر</label><input class="inp" type="month" id="cStart" value="' + finStart() + '" max="' + thisYm() + '">' +
+    '<div class="muted small" style="margin-top:4px">الشهور اللي قبلها مش بتظهر ولا بتتحسب، ومش بتتسحب من Shopify.</div>' +
     '<label class="lb" for="cTax">نسبة ضريبة الدخل التقديرية (%)</label>' + numInp('cTax', cfg.tax_rate, '22.5') +
     '<div class="muted small" style="margin-top:4px">بتتخصم من الربح التشغيلي لو موجب. 22.5% هي ضريبة الشركات في مصر. خليها 0 لو مش عايز تحسبها.</div>' +
+    '<div class="sectitle">مبيعات Shopify</div><div class="muted small">بتتسحب كل ساعة للشهر الحالي واللي قبله. لو عدّلت أوردرات قديمة أو تكلفة منتجات، اسحب كل الشهور من جديد:</div>' +
+    '<button class="btn sm" id="cBackfill" style="margin-top:8px">' + ic('repeat') + ' اسحب من Shopify من بداية الدفاتر</button>' +
     '<div class="sectitle">الميزانية الشهرية لكل بند</div><div class="muted small">بتظهر في صفحة المصروفات كمؤشر صرف. سيبها فاضية للبنود اللي مالهاش ميزانية.</div>' +
     Object.entries(FIN_GROUPS).map(([g, gn]) => '<fieldset class="card pad chbox"><legend>' + gn + '</legend><div class="g2">' + EXP_CATS.filter(c => c.g === g).map(c => '<div><label class="lb" for="bd_' + c.k + '">' + c.n + '</label>' + numInp('bd_' + c.k, b[c.k] || '') + '</div>').join('') + '</div></fieldset>').join('') +
     '</div><div class="sf"><button class="btn pri" id="cSave">حفظ</button></div>');
   $('#x').onclick = closeSheet;
+  $('#cBackfill').onclick = async () => {
+    const b = $('#cBackfill'); b.disabled = true; b.textContent = 'جاري السحب… ممكن ياخد دقيقة';
+    const back = Math.min(24, Math.max(1, (+thisYm().slice(0, 4) - +finStart().slice(0, 4)) * 12 + (+thisYm().slice(5) - +finStart().slice(5)) + 1));
+    const ok = await syncShopify({ backfill: back, quiet: true });
+    b.disabled = false; b.textContent = ok ? 'تم' : 'فشل — حاول تاني';
+    toast(ok ? 'اتسحبت المبيعات' : 'السحب فشل', 2000);
+  };
   $('#cSave').onclick = async () => {
     const budgets = {}; EXP_CATS.forEach(c => { const n = toNum($('#bd_' + c.k).value); if (n > 0) budgets[c.k] = n; });
     const tax = Math.min(100, Math.max(0, toNum($('#cTax').value)));
+    const sm = /^\d{4}-\d{2}$/.test($('#cStart').value) ? $('#cStart').value + '-01' : finStart() + '-01';
     $('#cSave').disabled = true;
-    if (await finSave(sb.from('hq_fin_settings').upsert({ id: 1, tax_rate: tax, budgets, updated_by: S.me.id, updated_at: new Date().toISOString() }), 'تم الحفظ')) closeSheet();
+    if (await finSave(sb.from('hq_fin_settings').upsert({ id: 1, tax_rate: tax, budgets, start_month: sm, updated_by: S.me.id, updated_at: new Date().toISOString() }), 'تم الحفظ')) closeSheet();
     else $('#cSave').disabled = false;
   };
 }
@@ -419,6 +490,86 @@ function openExpense(id, pre) {
 /* ───────── PAYROLL ───────── */
 const empName = e => e ? (e.member_id && S.teamMap[e.member_id] ? S.teamMap[e.member_id].name : e.name) : 'موظف محذوف';
 const empAv = e => e && e.member_id && S.teamMap[e.member_id] ? av(e.member_id) : '<span class="av" style="background:var(--accent)">' + esc((e ? e.name : '?').trim()[0] || '?') + '</span>';
+/* Pay plans: each employee has a list of parts that add up to the month's pay.
+   fixed      a set amount every month
+   commission pct of the month's net sales: on the part above a threshold, or on all of it once the threshold is passed
+   target     a set amount for hitting a monthly target (e.g. 26 days with 5 posts), all-or-nothing or in proportion
+   per_unit   a rate per piece, post, order…
+   daily      a day rate x days worked */
+const PLAN_T = { fixed: 'مبلغ ثابت', commission: 'نسبة من المبيعات', target: 'مكافأة على تارجت', per_unit: 'بالقطعة / بالعدد', daily: 'يومية' };
+const TGT_RULE = { all: 'كامل لو حقق التارجت، وإلا صفر', prorata: 'بنسبة اللي اتحقق' };
+const COM_MODE = { above: 'على اللي فوق الحد بس', all: 'على كل المبيعات لو عدّت الحد' };
+const PLAN_PRESETS = [
+  ['ثابت', [{ t: 'fixed', label: 'مرتب أساسي', amount: 0 }]],
+  ['ثابت + نسبة فوق حد', [{ t: 'fixed', label: 'مرتب أساسي', amount: 0 }, { t: 'commission', label: 'نسبة من المبيعات', pct: 0, threshold: 200000, mode: 'above' }]],
+  ['مقابل تارجت محتوى', [{ t: 'target', label: 'بوستات يومية', amount: 0, target: 26, unit: 'يوم نزل فيه 5 بوستات', rule: 'all' }]],
+  ['بالقطعة', [{ t: 'per_unit', label: 'بالقطعة', rate: 0, unit: 'قطعة' }]],
+  ['يومية', [{ t: 'daily', label: 'يومية', rate: 0 }]]
+];
+const QTY_T = { target: 1, per_unit: 1, daily: 1 };
+const qtyLabel = c => c.t === 'daily' ? 'أيام الشغل' : c.t === 'target' ? 'اللي اتحقق (' + (c.unit || 'من ' + (+c.target || 0)) + ')' : 'العدد (' + (c.unit || 'قطعة') + ')';
+function planOf(e) {
+  if (!e) return [];
+  if (Array.isArray(e.pay_plan) && e.pay_plan.length) return e.pay_plan;
+  const o = [];
+  if (+e.base_salary) o.push({ t: 'fixed', label: 'مرتب أساسي', amount: +e.base_salary });
+  if (+e.allowances) o.push({ t: 'fixed', label: 'بدلات', amount: +e.allowances });
+  if (+e.commission_rate) o.push({ t: 'commission', label: 'عمولة مبيعات', pct: +e.commission_rate, threshold: 0, mode: 'above' });
+  return o;
+}
+/* One part for one month. sales = the month's net sales; qty = what was achieved / counted. */
+function partCalc(c, sales, qty) {
+  const p = { t: c.t, label: c.label || PLAN_T[c.t], amount: 0 };
+  if (c.t === 'fixed') p.amount = +c.amount || 0;
+  else if (c.t === 'commission') {
+    const pct = +c.pct || 0, th = +c.threshold || 0, s = Math.max(0, +sales || 0);
+    Object.assign(p, { pct, threshold: th, mode: c.mode || 'above', basis: Math.round(s) });
+    p.amount = c.mode === 'all' ? (s >= th ? s * pct / 100 : 0) : Math.max(0, s - th) * pct / 100;
+  } else if (c.t === 'target') {
+    const tg = Math.max(0, +c.target || 0), q = Math.max(0, +qty || 0), amt = +c.amount || 0;
+    Object.assign(p, { qty: q, target: tg, unit: c.unit || '', rule: c.rule || 'all' });
+    p.amount = !tg ? 0 : c.rule === 'prorata' ? amt * Math.min(1, q / tg) : (q >= tg ? amt : 0);
+  } else if (c.t === 'per_unit' || c.t === 'daily') {
+    const q = Math.max(0, +qty || 0); Object.assign(p, { qty: q, rate: +c.rate || 0, unit: c.unit || '' });
+    p.amount = q * (+c.rate || 0);
+  }
+  p.amount = Math.round(p.amount);
+  return p;
+}
+const ltr = t => '\u2066' + t + '\u2069';   // keep formulas left-to-right inside Arabic text
+const partNote = p => p.t === 'commission' ? (p.mode === 'all' ? ltr(p.pct + '% × ' + plain(p.basis)) + (p.threshold ? (p.basis < p.threshold ? ' · مبيعات الشهر لسه تحت ' : ' · عدّت ') + plain(p.threshold) : '') : ltr(p.pct + '% × (' + plain(p.basis) + ' − ' + plain(p.threshold) + ')'))
+  : p.t === 'target' ? plain(p.qty) + ' من ' + plain(p.target) + (p.unit ? ' ' + p.unit : '') + ' · ' + TGT_RULE[p.rule]
+  : p.t === 'per_unit' ? plain(p.qty) + ' ' + (p.unit || 'قطعة') + ' × ' + plain(p.rate)
+  : p.t === 'daily' ? plain(p.qty) + ' يوم × ' + plain(p.rate) : '';
+/* Parts for a month from the employee's current plan, keeping quantities already typed in. */
+function buildParts(plan, ym, prev) {
+  const sales = finCalc([ym]).netSales;
+  return plan.map((c, i) => {
+    const old = (prev || [])[i];
+    return partCalc(c, sales, old && old.t === c.t ? old.qty : 0);
+  });
+}
+/* Columns kept for totals: base = fixed parts (absence and % bonuses use it), commission = everything variable. */
+const partsTotals = parts => ({ base: parts.filter(p => p.t === 'fixed').reduce((a, p) => a + p.amount, 0), commission: parts.filter(p => p.t !== 'fixed').reduce((a, p) => a + p.amount, 0), allowances: 0 });
+function planSummary(plan) {
+  if (!plan.length) return 'مفيش نظام حساب';
+  return plan.map(c => c.t === 'fixed' ? plain(c.amount) + ' ' + (c.label || 'ثابت')
+    : c.t === 'commission' ? ltr((+c.pct || '؟') + '%') + ' ' + (c.threshold ? (c.mode === 'all' ? 'لو المبيعات عدّت ' : 'فوق ') + plain(c.threshold) : 'من المبيعات')
+    : c.t === 'target' ? plain(c.amount) + ' لو ' + plain(c.target) + ' ' + (c.unit || '')
+    : c.t === 'per_unit' ? plain(c.rate) + ' لكل ' + (c.unit || 'قطعة') : plain(c.rate) + ' لليوم').join(' + ');
+}
+const planFixed = plan => plan.filter(c => c.t === 'fixed').reduce((a, c) => a + (+c.amount || 0), 0);
+const partsKey = ps => (Array.isArray(ps) ? ps : []).map(p => [p.t, p.label, Math.round(+p.amount || 0), +p.qty || 0].join(':')).join('|');
+/* Unpaid lines whose stored totals no longer match the plan and the month's sales. */
+function staleLines(rows) {
+  return rows.filter(r => r.status !== 'paid').map(r => {
+    const e = S.fin.emps.find(x => x.id === r.employee_id), plan = planOf(e);
+    if (!plan.length) return null;
+    const parts = buildParts(plan, ymOf(r.period), r.parts), t = partsTotals(parts);
+    return (t.base !== Math.round(+r.base || 0) || t.commission !== Math.round(+r.commission || 0) || partsKey(parts) !== partsKey(r.parts)) ? { id: r.id, parts, ...t } : null;
+  }).filter(Boolean);
+}
+
 function viewPayroll(v) {
   if (!finGate(v)) return;
   const f = S.fin, ym = f.ym, period = ym + '-01';
@@ -428,13 +579,14 @@ function viewPayroll(v) {
   const calcs = rows.map(r => ({ r, c: payCalc(r) }));
   const cost = calcs.reduce((a, x) => a + x.c.cost, 0), net = calcs.reduce((a, x) => a + x.c.net, 0);
   const paid = calcs.filter(x => x.r.status === 'paid').reduce((a, x) => a + x.c.net, 0);
-  const rev = finCalc([ym]).revenue;
-  const unpaid = rows.filter(r => r.status !== 'paid');
+  const mc = finCalc([ym]), rev = mc.revenue;
+  const unpaid = rows.filter(r => r.status !== 'paid'), stale = staleLines(rows);
   const acts = (missing.length ? '<button class="btn sm pri" id="pyGen">' + ic('payroll') + ' جهّز مرتبات ' + esc(AR_MONTHS[+ym.slice(5) - 1]) + ' (' + missing.length + ')</button>' : '') +
     (rows.length ? '<button class="btn sm" id="pyBonus">' + ic('star') + ' بونص / عيدية للكل</button>' : '') +
     (unpaid.length ? '<button class="btn sm" id="pyPayAll">' + ic('check') + ' صرف الكل</button>' : '') +
     (rows.length ? '<button class="btn sm ghost" id="pyCsv" aria-label="تحميل CSV">' + ic('download') + '<span class="hm">CSV</span></button>' : '');
   v.innerHTML = finBar(false, acts) +
+    (stale.length ? '<div class="alert info fin-nudge">' + ic('repeat') + ' ' + stale.length + ' مرتب اتغير حسابه (مبيعات الشهر بقت ' + plain(mc.netSales) + ' أو نظام الحساب اتعدل). <button class="linkbtn" id="pyRecalc">حدّث المسودات</button></div>' : '') +
     '<div class="kpis k4 fin-kpis">' +
       fkpi('تكلفة المرتبات', finMoney(cost), rev ? fmtPct(cost / rev * 100) + ' من إيراد الشهر' : rows.length + ' موظف') +
       fkpi('الصافي للصرف', finMoney(net), 'بعد السلف والخصومات') +
@@ -442,15 +594,19 @@ function viewPayroll(v) {
       fkpi('باقي', finMoney(net - paid), unpaid.length ? unpaid.length + ' لسه' : 'مفيش', net - paid > 0 ? 'warnk' : '') +
     '</div>' +
     (rows.length ? '<div class="paylist">' + calcs.sort((a, b) => empName(emp[a.r.employee_id]).localeCompare(empName(emp[b.r.employee_id]), 'ar')).map(({ r, c }) => {
-      const e = emp[r.employee_id];
-      const add = (+r.allowances || 0) + (+r.overtime || 0) + (+r.commission || 0) + (+r.bonus || 0), ded = (+r.deductions || 0) + c.absence + (+r.advances || 0);
+      const e = emp[r.employee_id], parts = Array.isArray(r.parts) ? r.parts : [];
+      const extra = (+r.allowances || 0) + (+r.overtime || 0) + (+r.bonus || 0), ded = (+r.deductions || 0) + c.absence + (+r.advances || 0);
+      const lines = parts.length ? parts.map(p => '<li><span class="grow">' + esc(p.label) + (partNote(p) ? ' <span class="muted">· ' + esc(partNote(p)) + '</span>' : '') + '</span><b>' + plain(p.amount) + '</b></li>').join('')
+        : '<li><span class="grow">الأساسي</span><b>' + plain(r.base) + '</b></li>' + (+r.commission ? '<li><span class="grow">عمولة</span><b>' + plain(r.commission) + '</b></li>' : '');
       return '<div class="card payrow"><div class="pwho">' + empAv(e) + '<span class="grow"><b>' + esc(empName(e)) + '</b><span class="muted small">' + esc([e && e.role, e && EMPLOY[e.employment]].filter(Boolean).join(' · ')) + '</span></span><span class="pill st-' + r.status + '">' + PAY_ST[r.status] + '</span></div>' +
-        '<dl class="pnums"><div><dt>الأساسي</dt><dd>' + finMoney(r.base, false) + '</dd></div><div><dt>إضافات</dt><dd class="okc">' + (add ? '+' : '') + plain(add) + '</dd></div><div><dt>خصومات وسلف</dt><dd class="badc">' + (ded ? '−' : '') + plain(ded) + '</dd></div><div class="pnet"><dt>الصافي</dt><dd>' + finMoney(c.net) + '</dd></div></dl>' +
+        '<ul class="pparts">' + lines + (extra ? '<li class="okc"><span class="grow">أوفر تايم وبونص</span><b>+' + plain(extra) + '</b></li>' : '') + (ded ? '<li class="badc"><span class="grow">خصومات وغياب وسلف</span><b>−' + plain(ded) + '</b></li>' : '') + '</ul>' +
+        '<div class="pnet row"><span class="grow muted small">الصافي</span><b>' + finMoney(c.net) + '</b></div>' +
         '<div class="pact"><button class="btn sm" data-pl="' + r.id + '">' + ic('edit') + ' تعديل</button><button class="btn sm ghost" data-slip="' + r.id + '">' + ic('file') + ' قسيمة</button>' + (r.status !== 'paid' ? '<button class="btn sm ok" data-pay="' + r.id + '">' + ic('check') + ' صرف</button>' : '<span class="muted small">اتصرف ' + (r.paid_on ? fmtShort(r.paid_on) : '') + (r.method ? ' · ' + PAY_METHODS[r.method] : '') + '</span>') + '</div></div>';
     }).join('') + '</div>'
-      : '<div class="empty">' + (f.emps.length ? 'مرتبات ' + esc(ymName(ym)) + ' لسه متجهزتش. اضغط «جهّز مرتبات الشهر» وهتتعمل لكل موظف بالأساسي والبدلات والعمولة.' : 'ضيف الموظفين الأول (الزرار +)، بمرتب أساسي وبدلات ونسبة عمولة لو بيبيع.') + '</div>') +
+      : '<div class="empty">' + (f.emps.length ? 'مرتبات ' + esc(ymName(ym)) + ' لسه متجهزتش. اضغط «جهّز مرتبات الشهر» وهتتحسب لكل موظف حسب نظامه: الثابت، والنسبة من مبيعات الشهر، والتارجت.' : 'ضيف الموظفين الأول (الزرار +)، ولكل واحد نظام حسابه: ثابت، نسبة من المبيعات، تارجت، بالقطعة أو يومية.') + '</div>') +
     '<h2 class="sec">الموظفين <span class="n">' + f.emps.filter(e => e.active).length + '</span><button class="seeall linkbtn" id="pyAddEmp">+ موظف</button></h2>' +
-    (f.emps.length ? '<div class="card emplist">' + f.emps.slice().sort((a, b) => (b.active - a.active)).map(e => '<button class="srow' + (e.active ? '' : ' off') + '" data-emp="' + e.id + '">' + empAv(e) + '<span class="grow"><b>' + esc(empName(e)) + '</b><span class="muted small">' + esc([e.role, EMPLOY[e.employment], e.commission_rate > 0 ? 'عمولة ' + (+e.commission_rate) + '%' : '', e.active ? '' : 'موقوف'].filter(Boolean).join(' · ')) + '</span></span><b>' + finMoney((+e.base_salary || 0) + (+e.allowances || 0), false) + '</b></button>').join('') + '</div>' : '');
+    (f.emps.length ? '<div class="card emplist">' + f.emps.slice().sort((a, b) => (b.active - a.active)).map(e => { const pl = planOf(e), fx = planFixed(pl), varb = pl.some(c => c.t !== 'fixed');
+      return '<button class="srow' + (e.active ? '' : ' off') + '" data-emp="' + e.id + '">' + empAv(e) + '<span class="grow"><b>' + esc(empName(e)) + '</b><span class="muted small">' + esc([e.role, EMPLOY[e.employment], e.active ? '' : 'موقوف'].filter(Boolean).join(' · ')) + '</span><span class="muted small plsum">' + esc(planSummary(pl)) + '</span></span><b>' + (fx ? finMoney(fx, false) : '') + (varb ? '<small class="muted">' + (fx ? ' + ' : '') + 'متغير</small>' : '') + '</b></button>'; }).join('') + '</div>' : '');
   bindFinBar(v, false);
   $$('[data-pl]', v).forEach(b => b.onclick = () => openPayLine(b.dataset.pl));
   $$('[data-slip]', v).forEach(b => b.onclick = () => openSlip(b.dataset.slip));
@@ -458,17 +614,39 @@ function viewPayroll(v) {
   $$('[data-pay]', v).forEach(b => b.onclick = () => openPayDialog([b.dataset.pay]));
   $('#pyAddEmp').onclick = () => openEmployee();
   const pa = $('#pyPayAll', v); if (pa) pa.onclick = () => openPayDialog(unpaid.map(r => r.id));
+  const rc = $('#pyRecalc', v); if (rc) rc.onclick = async () => {
+    rc.disabled = true;
+    const res = await Promise.all(stale.map(x => sb.from('hq_fin_payroll').update({ parts: x.parts, base: x.base, commission: x.commission, allowances: 0, updated_at: new Date().toISOString() }).eq('id', x.id)));
+    if (res.some(x => x.error)) toast('بعض السطور ماتحدثتش', 3000); else toast('اتحدثت المسودات', 1200);
+    await loadFin(true); renderAll();
+  };
   const gen = $('#pyGen', v); if (gen) gen.onclick = async () => {
     gen.disabled = true;
-    const netSales = finCalc([ym]).netSales;
-    await finSave(sb.from('hq_fin_payroll').insert(missing.map(e => ({ employee_id: e.id, period, base: +e.base_salary || 0, allowances: +e.allowances || 0, commission: e.commission_rate > 0 ? Math.round(netSales * e.commission_rate / 100) : 0, created_by: S.me.id }))), 'اتجهزت المرتبات كمسودة');
+    await finSave(sb.from('hq_fin_payroll').insert(missing.map(e => { const parts = buildParts(planOf(e), ym); return Object.assign({ employee_id: e.id, period, parts, created_by: S.me.id }, partsTotals(parts)); })), 'اتجهزت المرتبات كمسودة. دخّل أرقام التارجت والقطع لكل موظف من «تعديل».');
   };
   const bo = $('#pyBonus', v); if (bo) bo.onclick = () => openBonus(rows.filter(r => r.status !== 'paid'));
-  const csv = $('#pyCsv', v); if (csv) csv.onclick = () => csvDownload('muhra-payroll-' + ym + '.csv', [['الموظف', 'الأساسي', 'بدلات', 'أوفر تايم', 'عمولة', 'بونص', 'خصومات', 'أيام غياب', 'خصم الغياب', 'سلف', 'التكلفة', 'الصافي', 'الحالة', 'تاريخ الصرف']].concat(calcs.map(({ r, c }) => [empName(emp[r.employee_id]), +r.base, +r.allowances, +r.overtime, +r.commission, +r.bonus, +r.deductions, +r.absence_days, c.absence, +r.advances, c.cost, c.net, PAY_ST[r.status], r.paid_on || ''])));
+  const csv = $('#pyCsv', v); if (csv) csv.onclick = () => csvDownload('muhra-payroll-' + ym + '.csv', [['الموظف', 'تفاصيل المستحق', 'ثابت', 'متغير (نسب وتارجت وقطعة)', 'بدلات', 'أوفر تايم', 'بونص', 'خصومات', 'أيام غياب', 'خصم الغياب', 'سلف', 'التكلفة', 'الصافي', 'الحالة', 'تاريخ الصرف']].concat(calcs.map(({ r, c }) => [empName(emp[r.employee_id]), (r.parts || []).map(p => p.label + ': ' + p.amount + (partNote(p) ? ' (' + partNote(p) + ')' : '')).join(' | '), +r.base, +r.commission, +r.allowances, +r.overtime, +r.bonus, +r.deductions, +r.absence_days, c.absence, +r.advances, c.cost, c.net, PAY_ST[r.status], r.paid_on || ''])));
+}
+
+/* Editor for a pay plan inside the employee sheet. */
+function planEditor(plan) {
+  const num = (i, k, v, ph) => '<input class="inp num" data-i="' + i + '" data-k="' + k + '" inputmode="decimal" dir="ltr" autocomplete="off" value="' + (+v ? esc(v) : '') + '" placeholder="' + (ph || '0') + '">';
+  const txt = (i, k, v, ph) => '<input class="inp" data-i="' + i + '" data-k="' + k + '" dir="auto" maxlength="60" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '">';
+  const sel = (i, k, obj, v) => '<select class="inp" data-i="' + i + '" data-k="' + k + '">' + opts(obj, v) + '</select>';
+  const fld = (l, h) => '<label class="pf"><span class="lb">' + l + '</span>' + h + '</label>';   // the label wraps the field, so it names it
+  return plan.map((c, i) => '<fieldset class="card pad chbox pcomp"><legend>' + PLAN_T[c.t] + '</legend><button class="btn ghost sm pdel" data-del="' + i + '" aria-label="حذف البند">' + ic('trash') + '</button>' +
+    fld('اسم البند (بيظهر في القسيمة)', txt(i, 'label', c.label, PLAN_T[c.t], 'اسم البند')) +
+    (c.t === 'fixed' ? '<div class="g2">' + fld('المبلغ الشهري', num(i, 'amount', c.amount)) + '</div>'
+    : c.t === 'commission' ? '<div class="g3">' + fld('النسبة %', num(i, 'pct', c.pct, '2')) + fld('من بعد مبيعات (ج.م)', num(i, 'threshold', c.threshold, '200000')) + fld('بتتحسب', sel(i, 'mode', COM_MODE, c.mode || 'above')) + '</div><div class="muted small">من صافي مبيعات الشهر (بعد الخصومات والمرتجعات) لكل القنوات.</div>'
+    : c.t === 'target' ? '<div class="g2">' + fld('المكافأة (ج.م)', num(i, 'amount', c.amount)) + fld('التارجت في الشهر', num(i, 'target', c.target, '26')) + fld('وحدة التارجت', txt(i, 'unit', c.unit, 'يوم نزل فيه 5 بوستات', 'وحدة التارجت')) + fld('لو محققش التارجت', sel(i, 'rule', TGT_RULE, c.rule || 'all')) + '</div>'
+    : c.t === 'per_unit' ? '<div class="g2">' + fld('السعر للوحدة', num(i, 'rate', c.rate)) + fld('الوحدة', txt(i, 'unit', c.unit, 'قطعة / بوست / ريل', 'الوحدة')) + '</div>'
+    : '<div class="g2">' + fld('اليومية (ج.م)', num(i, 'rate', c.rate)) + '</div>') + '</fieldset>').join('') ||
+    '<div class="muted small">مفيش بنود. اختار نموذج أو ضيف بند.</div>';
 }
 function openEmployee(id) {
   const e = id ? S.fin.emps.find(x => x.id === id) : null;
   const r = e || { employment: 'full', active: true };
+  let plan = JSON.parse(JSON.stringify(planOf(e)));
   const linked = new Set(S.fin.emps.filter(x => x.member_id && x !== e).map(x => x.member_id));
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">' + (e ? 'بيانات الموظف' : 'موظف جديد') + '</b></div><div class="sb">' +
     '<label class="lb" for="mMem">عضو في الهب؟</label><select class="inp" id="mMem"><option value="">لا (ورشة، شحن، مساعد…)</option>' + S.team.filter(m => !linked.has(m.id)).map(m => '<option value="' + esc(m.id) + '"' + (r.member_id === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select>' +
@@ -476,20 +654,44 @@ function openEmployee(id) {
     '<div class="g2"><div><label class="lb" for="mRole">الوظيفة</label><input class="inp" id="mRole" dir="auto" maxlength="80" value="' + esc(r.role || '') + '" list="roleList" placeholder="مثلًا: خدمة عملاء"></div>' +
     '<div><label class="lb" for="mEmp">نوع التعاقد</label><select class="inp" id="mEmp">' + opts(EMPLOY, r.employment) + '</select></div></div>' +
     '<datalist id="roleList">' + ['خدمة عملاء / مودريتور', 'مصمم/ة أزياء', 'باترونيست', 'خياط/ة', 'مسؤول مخزن وتغليف', 'مندوب شحن', 'صانع/ة محتوى', 'مصور/ة', 'مونتير', 'ميديا باير', 'مدير/ة عمليات'].map(x => '<option value="' + x + '">').join('') + '</datalist>' +
-    '<div class="g2"><div><label class="lb" for="mBase">المرتب الأساسي</label>' + numInp('mBase', r.base_salary ? +r.base_salary : '') + '</div>' +
-    '<div><label class="lb" for="mAllow">بدلات ثابتة (مواصلات، موبايل)</label>' + numInp('mAllow', r.allowances ? +r.allowances : '') + '</div></div>' +
-    '<div class="g2"><div><label class="lb" for="mCom">عمولة من صافي المبيعات (%)</label>' + numInp('mCom', r.commission_rate ? +r.commission_rate : '') + '</div>' +
-    '<div><label class="lb" for="mStart">تاريخ البداية</label><input class="inp" type="date" id="mStart" value="' + esc(r.start_date || '') + '"></div></div>' +
-    '<div class="muted small" style="margin-top:6px">العمولة بتتحسب لوحدها لما تجهّز مرتبات الشهر، من صافي مبيعات الشهر المسجل.</div>' +
+    '<div class="sectitle">نظام الحساب</div><div class="muted small">المرتب = مجموع البنود دي كل شهر. نموذج جاهز:</div>' +
+    '<div class="chips presets">' + PLAN_PRESETS.map(([n], i) => '<button class="chip" data-pre="' + i + '">' + n + '</button>').join('') + '</div>' +
+    '<div id="planBox"></div>' +
+    '<div class="chips"><span class="muted small">ضيف بند:</span>' + Object.entries(PLAN_T).map(([k, n]) => '<button class="chip" data-add="' + k + '">+ ' + n + '</button>').join('') + '</div>' +
+    '<div class="card pad paysum" id="planPrev" aria-live="polite"></div>' +
+    '<label class="lb" for="mStart">تاريخ البداية</label><input class="inp" type="date" id="mStart" value="' + esc(r.start_date || '') + '">' +
     '<label class="boolrow"><input type="checkbox" id="mAct"' + (r.active ? ' checked' : '') + '><span><b>شغال حاليًا</b><span class="muted small">الموقوف مش بيدخل في مرتبات الشهور الجاية، وبيفضل في القديمة.</span></span></label>' +
     '<div class="alert bad hidden" id="mErr" role="alert"></div>' +
     '</div><div class="sf"><button class="btn pri" id="mSave">حفظ</button>' + (e ? '<button class="btn bad" id="mDel">' + ic('trash') + ' حذف</button>' : '') + '</div>');
+  const ym = S.fin.ym, sales = finCalc([ym]).netSales;
+  const preview = () => {
+    const parts = plan.map(c => partCalc(c, sales, QTY_T[c.t] ? (c.t === 'target' ? c.target : 0) : 0));
+    $('#planPrev').innerHTML = plan.length ? '<div class="muted small">مثال على ' + esc(ymName(ym)) + ' (مبيعات ' + plain(sales) + '' + (plan.some(c => c.t === 'target') ? '، والتارجت متحقق' : '') + '):</div>' +
+      parts.map(p => '<div class="row"><span class="grow">' + esc(p.label) + (partNote(p) ? ' <span class="muted small">' + esc(partNote(p)) + '</span>' : '') + '</span><b>' + plain(p.amount) + '</b></div>').join('') +
+      '<div class="row big"><span class="grow">الإجمالي</span><b>' + finMoney(parts.reduce((a, p) => a + p.amount, 0)) + '</b></div>' + (plan.some(c => c.t === 'per_unit' || c.t === 'daily') ? '<div class="muted small">البنود بالقطعة واليومية بتتحسب من العدد اللي هتدخله كل شهر.</div>' : '') : '';
+  };
+  const draw = () => { $('#planBox').innerHTML = planEditor(plan); preview(); };
+  draw();
+  $('#planBox').addEventListener('input', ev => { const t = ev.target, i = +t.dataset.i, k = t.dataset.k; if (!k || !plan[i]) return; plan[i][k] = t.classList.contains('num') ? toNum(t.value) : t.value; preview(); });
+  $('#planBox').addEventListener('change', ev => { const t = ev.target; if (t.tagName === 'SELECT' && plan[+t.dataset.i]) { plan[+t.dataset.i][t.dataset.k] = t.value; preview(); } });
+  $('#planBox').addEventListener('click', ev => { const b = ev.target.closest('[data-del]'); if (b) { plan.splice(+b.dataset.del, 1); draw(); } });
+  $$('[data-pre]').forEach(b => b.onclick = () => {
+    if (plan.length && !confirm('النموذج هيبدّل البنود الحالية. تكمل؟')) return;
+    plan = JSON.parse(JSON.stringify(PLAN_PRESETS[+b.dataset.pre][1])); draw();
+    const first = $('#planBox .num'); if (first) first.focus();
+  });
+  $$('[data-add]').forEach(b => b.onclick = () => { const t = b.dataset.add; plan.push(JSON.parse(JSON.stringify(PLAN_PRESETS.find(p => p[1][p[1].length - 1].t === t)[1].slice(-1)[0]))); draw(); const n = $$('#planBox .pcomp'); if (n.length) n[n.length - 1].scrollIntoView({ block: 'nearest' }); });
   $('#x').onclick = closeSheet;
   $('#mMem').onchange = ev => { const m = S.teamMap[ev.target.value]; if (m) { $('#mName').value = m.name; if (!$('#mRole').value && m.title) $('#mRole').value = m.title; } };
   $('#mSave').onclick = async () => {
-    const name = $('#mName').value.trim();
-    if (!name) { $('#mErr').textContent = 'اكتب الاسم'; $('#mErr').classList.remove('hidden'); return; }
-    const d = { member_id: $('#mMem').value || null, name, role: $('#mRole').value.trim() || null, employment: $('#mEmp').value, base_salary: Math.max(0, toNum($('#mBase').value)), allowances: Math.max(0, toNum($('#mAllow').value)), commission_rate: Math.min(100, Math.max(0, toNum($('#mCom').value))), start_date: $('#mStart').value || null, active: $('#mAct').checked };
+    const name = $('#mName').value.trim(), err = m => { $('#mErr').textContent = m; $('#mErr').classList.remove('hidden'); };
+    if (!name) return err('اكتب الاسم');
+    const bad = plan.find(c => (c.t === 'target' && !(+c.target > 0)) || (c.t === 'commission' && !(+c.pct > 0)));
+    if (bad) return err(bad.t === 'target' ? 'حدّد رقم التارجت في «' + (bad.label || PLAN_T.target) + '»' : 'حدّد النسبة في «' + (bad.label || PLAN_T.commission) + '»');
+    const clean = plan.map(c => Object.assign({}, c, { label: (c.label || '').trim() || PLAN_T[c.t] }));
+    const com = clean.find(c => c.t === 'commission');
+    const d = { member_id: $('#mMem').value || null, name, role: $('#mRole').value.trim() || null, employment: $('#mEmp').value, pay_plan: clean,
+      base_salary: planFixed(clean), allowances: 0, commission_rate: com ? Math.min(100, +com.pct || 0) : 0, start_date: $('#mStart').value || null, active: $('#mAct').checked };
     $('#mSave').disabled = true;
     if (await finSave(e ? sb.from('hq_fin_employees').update(d).eq('id', e.id) : sb.from('hq_fin_employees').insert(d), 'تم الحفظ')) closeSheet(); else $('#mSave').disabled = false;
   };
@@ -501,23 +703,35 @@ function openEmployee(id) {
 }
 function openPayLine(id) {
   const r = S.fin.pay.find(x => x.id === id); if (!r) return;
-  const e = S.fin.emps.find(x => x.id === r.employee_id);
-  const F = [['base', 'الأساسي'], ['allowances', 'بدلات'], ['overtime', 'أوفر تايم'], ['commission', 'عمولة'], ['bonus', 'بونص / حافز'], ['deductions', 'جزاءات وخصومات'], ['absence_days', 'أيام غياب بدون إذن'], ['advances', 'سلف تتخصم']];
-  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><span class="row grow">' + empAv(e) + '<b>' + esc(empName(e)) + ' · ' + esc(ymName(ymOf(r.period))) + '</b></span></div><div class="sb">' +
-    '<div class="g2">' + F.map(([k, l]) => '<div><label class="lb" for="p_' + k + '">' + l + '</label>' + numInp('p_' + k, +r[k] || '') + '</div>').join('') + '</div>' +
-    (e && e.commission_rate > 0 ? '<button class="linkbtn" id="pCom">احسب العمولة: ' + (+e.commission_rate) + '% من صافي مبيعات الشهر</button>' : '') +
+  const e = S.fin.emps.find(x => x.id === r.employee_id), ym = ymOf(r.period), plan = planOf(e);
+  const locked = r.status === 'paid' || !plan.length;           // paid lines keep what was paid
+  let parts = locked ? (Array.isArray(r.parts) && r.parts.length ? r.parts : [{ t: 'fixed', label: 'الأساسي', amount: +r.base || 0 }].concat(+r.commission ? [{ t: 'commission', label: 'عمولة', amount: +r.commission }] : [])) : buildParts(plan, ym, r.parts);
+  const X = [['overtime', 'أوفر تايم'], ['bonus', 'بونص / حافز'], ['deductions', 'جزاءات وخصومات'], ['absence_days', 'أيام غياب بدون إذن'], ['advances', 'سلف تتخصم']];
+  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><span class="row grow">' + empAv(e) + '<b>' + esc(empName(e)) + ' · ' + esc(ymName(ym)) + '</b></span></div><div class="sb">' +
+    '<div class="sectitle">المستحق حسب نظام الحساب</div>' + (locked && r.status === 'paid' ? '<div class="muted small">المرتب ده اتصرف، فالبنود ثابتة زي ما اتصرفت.</div>' : '') +
+    parts.map((p, i) => '<div class="card pad prt"><div class="row"><b class="grow">' + esc(p.label) + '</b><b id="pa_' + i + '">' + plain(p.amount) + '</b></div><div class="muted small" id="pn_' + i + '">' + esc(partNote(p)) + '</div>' +
+      (!locked && QTY_T[p.t] ? '<label class="lb" for="pq_' + i + '">' + esc(qtyLabel(plan[i])) + '</label>' + numInp('pq_' + i, p.qty || '') : '') + '</div>').join('') +
+    '<div class="sectitle">إضافات وخصومات الشهر</div><div class="g2">' + X.map(([k, l]) => '<div><label class="lb" for="p_' + k + '">' + l + '</label>' + numInp('p_' + k, +r[k] || '') + '</div>').join('') + '</div>' +
     '<div class="card pad paysum" aria-live="polite" id="pSum"></div>' +
     '<div class="g2"><div><label class="lb" for="pSt">الحالة</label><select class="inp" id="pSt">' + opts(PAY_ST, r.status) + '</select></div>' +
     '<div><label class="lb" for="pMeth">طريقة الصرف</label><select class="inp" id="pMeth"><option value="">—</option>' + opts(PAY_METHODS, r.method) + '</select></div></div>' +
     '<label class="lb" for="pNote">ملاحظة</label><textarea class="inp" id="pNote" dir="auto" maxlength="500">' + esc(r.note || '') + '</textarea>' +
     '</div><div class="sf"><button class="btn pri" id="pSave">حفظ</button><button class="btn bad" id="pDel">' + ic('trash') + ' حذف من الشهر</button></div>');
   $('#x').onclick = closeSheet;
-  const read = () => Object.fromEntries(F.map(([k]) => [k, Math.max(0, toNum($('#p_' + k).value))]));
-  const draw = () => { const c = payCalc(read()); $('#pSum').innerHTML = '<div class="row"><span class="grow">إجمالي المستحق</span><b>' + finMoney(c.earn) + '</b></div>' + (c.absence ? '<div class="row"><span class="grow">خصم الغياب (الأساسي ÷ 30 × الأيام)</span><b class="badc">−' + plain(c.absence) + '</b></div>' : '') + '<div class="row"><span class="grow">تكلفة على البراند</span><b>' + finMoney(c.cost) + '</b></div><div class="row big"><span class="grow">الصافي للموظف</span><b>' + finMoney(c.net) + '</b></div>'; };
+  const sales = finCalc([ym]).netSales;
+  const read = () => {
+    if (!locked) parts = plan.map((c, i) => partCalc(c, sales, QTY_T[c.t] ? toNum(($('#pq_' + i) || {}).value) : 0));
+    return Object.assign(partsTotals(parts), Object.fromEntries(X.map(([k]) => [k, Math.max(0, toNum($('#p_' + k).value))])));
+  };
+  const draw = () => {
+    const d = read(), c = payCalc(d);
+    parts.forEach((p, i) => { $('#pa_' + i).textContent = plain(p.amount); $('#pn_' + i).textContent = partNote(p); });
+    $('#pSum').innerHTML = '<div class="row"><span class="grow">إجمالي المستحق</span><b>' + finMoney(c.earn) + '</b></div>' + (c.absence ? '<div class="row"><span class="grow">خصم الغياب (الثابت ÷ 30 × الأيام)</span><b class="badc">−' + plain(c.absence) + '</b></div>' : '') + '<div class="row"><span class="grow">تكلفة على البراند</span><b>' + finMoney(c.cost) + '</b></div><div class="row big"><span class="grow">الصافي للموظف</span><b>' + finMoney(c.net) + '</b></div>';
+  };
   $$('.sb .num').forEach(i => i.addEventListener('input', draw)); draw();
-  const pc = $('#pCom'); if (pc) pc.onclick = () => { $('#p_commission').value = Math.round(finCalc([ymOf(r.period)]).netSales * e.commission_rate / 100); draw(); };
   $('#pSave').onclick = async () => {
-    const d = Object.assign(read(), { status: $('#pSt').value, method: $('#pMeth').value || null, note: $('#pNote').value.trim() || null, updated_at: new Date().toISOString() });
+    const d = Object.assign(read(), { parts, status: $('#pSt').value, method: $('#pMeth').value || null, note: $('#pNote').value.trim() || null, updated_at: new Date().toISOString() });
+    if (locked) { delete d.base; delete d.commission; delete d.allowances; delete d.parts; }
     d.absence_days = Math.min(31, d.absence_days);
     if (d.status === 'paid' && !r.paid_on) d.paid_on = today();
     if (d.status !== 'paid') d.paid_on = null;
@@ -561,7 +775,8 @@ function openSlip(id) {
   sheet('<div class="sh noprint"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">قسيمة المرتب</b><button class="btn sm" id="slPrint">' + ic('printer') + ' طباعة / PDF</button></div><div class="sb"><div class="slip">' +
     '<div class="slip-h"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><div><b>قسيمة مرتب</b><span>' + esc(ymName(ymOf(r.period))) + '</span></div></div>' +
     '<dl class="facts"><dt>الاسم</dt><dd>' + esc(empName(e)) + '</dd>' + (e && e.role ? '<dt>الوظيفة</dt><dd>' + esc(e.role) + '</dd>' : '') + '<dt>الحالة</dt><dd>' + PAY_ST[r.status] + (r.paid_on ? ' · ' + r.paid_on : '') + (r.method ? ' · ' + PAY_METHODS[r.method] : '') + '</dd></dl>' +
-    '<table class="tb slip-t"><tbody><tr class="sec"><th colspan="2">المستحقات</th></tr>' + line('المرتب الأساسي', r.base) + line('بدلات', r.allowances) + line('أوفر تايم', r.overtime) + line('عمولة', r.commission) + line('بونص / حافز', r.bonus) +
+    '<table class="tb slip-t"><tbody><tr class="sec"><th colspan="2">المستحقات</th></tr>' + (Array.isArray(r.parts) && r.parts.length ? r.parts.map(p => +p.amount ? '<tr><th scope="row">' + esc(p.label) + (partNote(p) ? '<div class="muted small">' + esc(partNote(p)) + '</div>' : '') + '</th><td class="n">' + plain(p.amount) + '</td></tr>' : '').join('') : line('المرتب الأساسي', r.base) + line('عمولة', r.commission)) +
+    line('بدلات', r.allowances) + line('أوفر تايم', r.overtime) + line('بونص / حافز', r.bonus) +
     '<tr class="sub"><th scope="row">إجمالي المستحقات</th><td class="n">' + plain(c.earn) + '</td></tr><tr class="sec"><th colspan="2">الاستقطاعات</th></tr>' +
     line('جزاءات وخصومات', r.deductions, '−') + line('غياب ' + (+r.absence_days) + ' يوم', c.absence, '−') + line('سلف', r.advances, '−') +
     '<tr class="grand"><th scope="row">الصافي</th><td class="n">' + plain(c.net) + ' ج.م</td></tr></tbody></table>' +
