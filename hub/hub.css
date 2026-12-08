@@ -1463,3 +1463,8 @@ table.slip-t tr.grand th,table.slip-t tr.grand td{font-weight:800;font-size:16px
 .pipe.warn{border-inline-start:3px solid var(--warn)}.pipe.ok{border-inline-start:3px solid var(--ok)}
 table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
 @media(max-width:640px){.pipe-grid{grid-template-columns:1fr}}
+
+/* not-yet-collected orders in the money list: shown, not counted */
+.exday.pend .card{border-style:dashed;background:transparent}
+.pendrow{opacity:.8}
+.pendrow .amt{color:var(--muted,#64748b);font-weight:600}

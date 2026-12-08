@@ -325,23 +325,38 @@ function rowTitle(r) {
   if (r.kind === 'transfer') { const o = S.fin.cash.find(x => x.transfer_id && x.transfer_id === r.transfer_id && x.id !== r.id); return (+r.amount < 0 ? 'تحويل إلى ' : 'تحويل من ') + (o ? accName(o.account_id) : '؟'); }
   return k.n;
 }
+/* Open Shopify orders since the books start whose money is not in yet (COD on the way or not shipped).
+   Listed for tracking only, never counted. Paid-but-unshipped orders are excluded: their money is already in the ledger. */
+const PEND_K = ['in_delivery', 'to_ship'];
+function pendingOrders() {
+  return PEND_K.map(k => pipeBucket(k).orders.map(o => Object.assign({ k }, o))).flat().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+}
+function pendingRows(list, title) {
+  if (!list.length) return '';
+  return '<div class="exday pend"><div class="exdh"><span>' + title + '</span><span class="muted">' + finMoney(list.reduce((s, o) => s + (+o.amount || 0), 0), false) + ' متوقع · مش محسوب</span></div><div class="card">' +
+    list.map(o => '<button class="exrow cfrow pendrow" data-pipe="' + o.k + '"><span class="cfi tr" aria-hidden="true">…</span><span class="grow"><b>' + esc(o.name) + ' · ' + esc(PIPE[o.k].n) + '</b><span class="muted small">' + esc([fmtDay(o.date), /cash on delivery/i.test(o.gateway || '') ? 'COD' : o.gateway || '', o.k === 'in_delivery' && o.shipped ? 'اتشحن ' + fmtDay(o.shipped) : ''].filter(Boolean).join(' · ')) + '</span></span><b class="amt">' + finMoney(+o.amount || 0, false) + '</b></button>').join('') +
+    '</div></div>';
+}
 function cashLedger(c) {
-  const f = S.fin, qq = f.cfQ.trim().toLowerCase();
-  const list = c.rows.filter(r => (!f.cfAcc || r.account_id === f.cfAcc) &&
+  const f = S.fin, qq = f.cfQ.trim().toLowerCase(), isPend = f.cfDir === 'pending';
+  const pendAll = pendingOrders(), pend = pendAll.filter(o => !qq || [o.name, o.gateway, PIPE[o.k].n].join(' ').toLowerCase().includes(qq));
+  const list = isPend ? [] : c.rows.filter(r => (!f.cfAcc || r.account_id === f.cfAcc) &&
     (!f.cfDir || (f.cfDir === 'in' ? +r.amount > 0 && r.kind !== 'transfer' : f.cfDir === 'out' ? +r.amount < 0 && r.kind !== 'transfer' : f.cfDir === 'tr' ? r.kind === 'transfer' || r.kind === 'adjustment' : r.source === f.cfDir)) &&
     (!qq || [rowTitle(r), r.counterparty, r.note, accName(r.account_id)].join(' ').toLowerCase().includes(qq)))
     .sort((a, b) => a.txn_date === b.txn_date ? (a.created_at < b.created_at ? 1 : -1) : a.txn_date < b.txn_date ? 1 : -1);
   const lim = 150 * (f.cfMore + 1), shown = list.slice(0, lim);
   const days = {}; shown.forEach(r => (days[r.txn_date] = days[r.txn_date] || []).push(r));
   const tin = list.filter(r => r.kind !== 'transfer').reduce((s, r) => s + Math.max(0, +r.amount), 0), tout = list.filter(r => r.kind !== 'transfer').reduce((s, r) => s + Math.min(0, +r.amount), 0);
-  return '<div class="card pad cfl" id="cfLedger"><div class="fh">' + ic('list') + ' <b>كل حركة الفلوس</b><span class="muted small">' + list.length + ' حركة · داخل ' + plain(tin) + ' · خارج ' + plain(-tout) + '</span></div>' +
+  return '<div class="card pad cfl" id="cfLedger"><div class="fh">' + ic('list') + ' <b>كل حركة الفلوس</b><span class="muted small">' + (isPend ? pend.length + ' أوردر مستني تحصيل · مش محسوب في الرصيد' : list.length + ' حركة · داخل ' + plain(tin) + ' · خارج ' + plain(-tout)) + '</span></div>' +
     '<div class="toolbar noprint"><input class="inp" id="cfQ" type="search" placeholder="ابحث برقم الأوردر، المورد، الموظف…" value="' + esc(f.cfQ) + '" aria-label="بحث في حركة الفلوس">' +
     '<select class="inp" id="cfFAcc" aria-label="الحساب"><option value="">كل الحسابات</option>' + accOptions(f.cfAcc) + '</select></div>' +
-    '<div class="chips noprint">' + [['', 'الكل'], ['in', 'داخل'], ['out', 'خارج'], ['tr', 'تحويلات وتسويات'], ['shopify', 'Shopify'], ['expense', 'مصروفات'], ['payroll', 'مرتبات'], ['manual', 'يدوي']].map(([k, n]) => '<button class="chip' + (f.cfDir === k ? ' on' : '') + '" data-cdir="' + k + '">' + n + '</button>').join('') + '</div>' +
+    '<div class="chips noprint">' + [['', 'الكل'], ['pending', 'لسه متحصلش' + (pendAll.length ? ' (' + pendAll.length + ')' : '')], ['in', 'داخل'], ['out', 'خارج'], ['tr', 'تحويلات وتسويات'], ['shopify', 'Shopify'], ['expense', 'مصروفات'], ['payroll', 'مرتبات'], ['manual', 'يدوي']].map(([k, n]) => '<button class="chip' + (f.cfDir === k ? ' on' : '') + '" data-cdir="' + k + '">' + n + '</button>').join('') + '</div>' +
+    (isPend ? (pend.length ? pendingRows(pend, 'أوردرات لسه فلوسها متحصلتش') + '<p class="muted small">بتنزل في "داخل" لوحدها أول ما الأوردر يتعلّم مدفوع في Shopify.</p>' : '<div class="empty">مفيش أوردرات مستنية تحصيل' + (qq ? ' بالبحث ده' : '') + '.</div>') :
+    (qq && pend.length ? pendingRows(pend, 'لسه متحصلش (مش محسوب)') : '') +
     (shown.length ? Object.keys(days).sort().reverse().map(d => '<div class="exday"><div class="exdh"><span>' + fmtDay(d) + '</span><span class="muted">' + finMoney(days[d].filter(r => r.kind !== 'transfer').reduce((s, r) => s + (+r.amount || 0), 0), false) + '</span></div><div class="card">' +
       days[d].map(r => { const a = +r.amount || 0; return '<button class="exrow cfrow" data-cash="' + r.id + '"><span class="cfi ' + (r.kind === 'transfer' || r.kind === 'adjustment' ? 'tr' : a > 0 ? 'in' : 'out') + '" aria-hidden="true">' + (r.kind === 'transfer' ? '⇄' : a > 0 ? '+' : '−') + '</span><span class="grow"><b>' + esc(rowTitle(r)) + '</b><span class="muted small">' + esc([accName(r.account_id), r.source !== 'manual' ? SRC_N[r.source] : '', r.kind === 'expense' ? r.counterparty : '', r.note].filter(Boolean).join(' · ')) + '</span></span><b class="amt' + (a < 0 ? ' neg' : ' pos') + '">' + (a > 0 ? '+' : '') + finMoney(a, false) + '</b></button>'; }).join('') +
       '</div></div>').join('') + (list.length > lim ? '<button class="btn sm ghost" id="cfMore" style="width:100%">اعرض ' + Math.min(150, list.length - lim) + ' كمان</button>' : '')
-      : '<div class="empty">' + (c.rows.length ? 'مفيش نتائج' : 'مفيش حركة فلوس في الفترة دي لسه. مبيعات Shopify والمصروفات والمرتبات بتنزل هنا لوحدها.') + '</div>') +
+      : (qq && pend.length ? '' : '<div class="empty">' + (c.rows.length ? 'مفيش نتائج' : 'مفيش حركة فلوس في الفترة دي لسه. مبيعات Shopify والمصروفات والمرتبات بتنزل هنا لوحدها.') + '</div>'))) +
     '</div>';
 }
 
