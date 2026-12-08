@@ -1451,3 +1451,20 @@ table.slip-t tr.grand th,table.slip-t tr.grand td{font-weight:800;font-size:16px
 .cf-start{margin:0 0 14px;border:1px solid var(--accent)}
 .cf-start p{margin:6px 0 10px}
 .cf-start .row{gap:8px}
+
+.pipe-box{margin:0 0 14px}
+.pipe-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.pipe{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;text-align:right;font:inherit;color:var(--ink);border:1px solid var(--line);cursor:pointer;min-width:0}
+.pipe:disabled{cursor:default;opacity:.6}
+.pipe:not(:disabled):hover{border-color:var(--line-2)}
+.pipe:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pipe .an{font-weight:700;font-size:14px}.pipe .at{font-size:11.5px;color:var(--muted);line-height:1.5}
+.pipe .ab{font-size:19px;margin-top:4px}.pipe .ad{font-size:11.5px;color:var(--muted)}
+.pipe.warn{border-inline-start:3px solid var(--warn)}.pipe.ok{border-inline-start:3px solid var(--ok)}
+table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
+@media(max-width:640px){.pipe-grid{grid-template-columns:1fr}}
+
+/* not-yet-collected orders in the money list: shown, not counted */
+.exday.pend .card{border-style:dashed;background:transparent}
+.pendrow{opacity:.8}
+.pendrow .amt{color:var(--muted,#64748b);font-weight:600}

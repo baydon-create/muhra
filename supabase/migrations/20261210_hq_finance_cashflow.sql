@@ -136,3 +136,7 @@ create policy hq_fin_cash_manual_upd on public.hq_fin_cash as restrictive for up
 drop policy if exists hq_fin_cash_manual_del on public.hq_fin_cash;
 create policy hq_fin_cash_manual_del on public.hq_fin_cash as restrictive for delete to authenticated using (source = 'manual');
 revoke execute on function public.hq_fin_expense_cash(), public.hq_fin_payroll_cash() from public, anon, authenticated;
+
+-- open Shopify orders by money state, written by shopify-sales:
+-- in delivery (fulfilled, not collected), waiting to ship (unpaid COD), paid but not shipped
+alter table public.hq_fin_settings add column if not exists cash_pipeline jsonb;

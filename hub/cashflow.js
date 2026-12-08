@@ -121,7 +121,7 @@ function viewCashflow(v) {
       fkpi('التدفق من التشغيل', finMoney(c.opNet), delta(c.opNet, p.opNet) + ' <span>المبيعات ناقص كل المصاريف</span>', c.opNet < 0 ? 'neg' : 'pos') +
       fkpi(burn.label, burn.value, burn.sub, burn.cls) +
     '</div>' +
-    accountCards(c) +
+    accountCards(c) + pipelineCard() +
     '<div class="fin-grid cf-grid">' + cashTrend(f.period === 'm' ? f.ym : cur[cur.length - 1]) + profitVsCash(cur, c) + '</div>' +
     cashTable(c, p) + cashLedger(c);
   bindFinBar(v, true);
@@ -131,6 +131,7 @@ function viewCashflow(v) {
   $('#cfPrint').onclick = () => window.print();
   $('#plSync').onclick = () => syncShopify();
   const um = $('#cfMap', v); if (um) um.onclick = openAccounts;
+  $$('[data-pipe]', v).forEach(b => b.onclick = () => openPipe(b.dataset.pipe));
   const sz = $('#cfZero', v); if (sz) sz.onclick = startFromZero;
   const ss = $('#cfSet', v); if (ss) ss.onclick = openAccounts;
   $('#cfCsv').onclick = () => csvDownload('muhra-cashflow-' + cur[0] + (cur.length > 1 ? '_' + cur[cur.length - 1] : '') + '.csv',
@@ -178,6 +179,48 @@ function unmappedNote() {
   return '<div class="alert info noprint">' + ic('alert') + ' فيه مدفوعات Shopify بطريقة "' + esc(gws.join('، ') || 'يدوي') + '" نازلة في حساب وسيط (' + finMoney(bal, false) + '). <button class="linkbtn" id="cfMap">حدد الحساب اللي بتدخل فيه فعلًا</button></div>';
 }
 
+/* Shopify orders whose money isn't in an account yet (open = not archived). Archived orders are paid and collected. */
+const PIPE = {
+  in_delivery: { n: 'في التوصيل', d: 'اتشحنت ولسه متحصلتش من شركة الشحن', cls: 'warn' },
+  to_ship: { n: 'لسه متشحنتش', d: 'أوردرات دفع عند الاستلام، محدش جهّزها لسه', cls: '' },
+  paid_unshipped: { n: 'مدفوعة ومتجهزتش', d: 'العميل دفع (الفلوس معانا) والأوردر لسه متجهزش للشحن', cls: 'ok' }
+};
+const pipeOld = o => o.date < (d => { d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10); })(new Date());
+/* Orders from before the books start are left out of the totals and listed apart: open orders that old were
+   almost always delivered or returned without being archived or cancelled in Shopify. */
+function pipeBucket(k, before) {
+  const st = finStart() + '-01', orders = (((S.fin.cfg.cash_pipeline || {})[k] || {}).orders || []).filter(o => before ? o.date < st : o.date >= st);
+  return { n: orders.length, amount: Math.round(orders.reduce((s, o) => s + (+o.amount || 0), 0) * 100) / 100, orders };
+}
+function pipeStale() {
+  const all = Object.keys(PIPE).map(k => pipeBucket(k, true).orders.map(o => Object.assign({ k }, o))).flat();
+  return { n: all.length, amount: all.reduce((s, o) => s + (+o.amount || 0), 0), orders: all };
+}
+function pipelineCard() {
+  const pl = S.fin.cfg.cash_pipeline; if (!pl) return '';
+  const stale = pipeStale();
+  const cells = Object.entries(PIPE).map(([k, m]) => {
+    const b = pipeBucket(k), old = b.orders.filter(pipeOld);
+    return '<button class="card pipe ' + m.cls + '" data-pipe="' + k + '"' + (b.n ? '' : ' disabled') + '><span class="an">' + m.n + '</span><span class="at">' + m.d + '</span><b class="ab">' + finMoney(b.amount) + '</b><span class="ad">' + b.n + ' أوردر' + (old.length ? ' · <span class="neg">' + old.length + ' أقدم من شهر</span>' : '') + '</span></button>';
+  }).join('');
+  const due = pipeBucket('in_delivery').amount + pipeBucket('to_ship').amount;
+  return '<div class="card pad pipe-box"><div class="fh">' + ic('bag') + ' <b>فلوس جاية من Shopify</b><span class="muted small">مش محسوبة في الأرصدة لحد ما تتحصّل · ' + finMoney(due, false) + ' متوقع</span></div><div class="pipe-grid">' + cells + '</div>' +
+    (stale.n ? '<div class="alert info small">' + ic('alert') + ' ' + stale.n + ' أوردر مفتوح من قبل ' + esc(ymName(finStart())) + ' (' + finMoney(stale.amount, false) + ') مش محسوبين. غالبًا اتسلّموا أو رجعوا ومحدش أرشفهم أو لغاهم في Shopify. <button class="linkbtn" data-pipe="stale">اعرضهم</button></div>' : '') +
+    '<div class="muted small">الأوردر المؤرشف = اتدفع واتحصّل. لما تعلّم الأوردر مدفوع في Shopify، فلوسه بتنزل في الحساب لوحدها. آخر تحديث ' + fmtTime(pl.at) + '.</div></div>';
+}
+function openPipe(k) {
+  const isStale = k === 'stale', b = isStale ? pipeStale() : pipeBucket(k);
+  const rows = b.orders.slice().sort((x, y) => x.date < y.date ? -1 : 1), ship = k === 'in_delivery';
+  const title = isStale ? 'أوردرات مفتوحة قديمة' : PIPE[k].n;
+  const note = isStale ? 'أوردرات من قبل بداية الدفاتر ولسه مفتوحة في Shopify. لو اتحصّلت: علّمها مدفوعة وأرشفها. لو رجعت: الغيها. مش داخلة في أي رقم هنا.'
+    : PIPE[k].d + '. الأوردرات الأقدم من شهر غالبًا محتاجة متابعة: اتحصّلت ومتعلّمتش مدفوعة، أو رجعت ومتلغتش.';
+  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">' + title + ' · ' + b.n + ' أوردر</b></div><div class="sb">' +
+    '<p class="muted small">' + note + '</p>' +
+    '<div class="tscroll"><table class="pl"><thead><tr><th scope="col">الأوردر</th><th scope="col">اتعمل</th>' + (ship ? '<th scope="col">اتشحن</th>' : '') + '<th scope="col">الدفع</th><th scope="col" class="n">المبلغ</th></tr></thead><tbody>' +
+    rows.map(o => '<tr' + (pipeOld(o) && !isStale ? ' class="old"' : '') + '><th scope="row">' + esc(o.name) + (pipeOld(o) && !isStale ? ' <span class="pill badp">قديم</span>' : '') + '</th><td>' + esc(o.date) + '</td>' + (ship ? '<td>' + esc(o.shipped || '') + '</td>' : '') + '<td dir="auto" class="small">' + (isStale ? esc(PIPE[o.k].n) + ' · ' : '') + esc(o.gateway || '—') + '</td><td class="n">' + finMoney(o.amount, false) + '</td></tr>').join('') +
+    '<tr class="total"><th scope="row" colspan="' + (ship ? 4 : 3) + '">الإجمالي</th><td class="n">' + finMoney(b.amount, false) + '</td></tr></tbody></table></div></div>');
+  $('#x').onclick = closeSheet;
+}
 function accountCards(c) {
   const f = S.fin, list = activeAccts().concat((f.accts || []).filter(a => !a.active && balanceAt(a.id, c.to)));
   const uniq = [...new Map(list.map(a => [a.id, a])).values()].sort((a, b) => (a.sort || 0) - (b.sort || 0));
@@ -282,23 +325,38 @@ function rowTitle(r) {
   if (r.kind === 'transfer') { const o = S.fin.cash.find(x => x.transfer_id && x.transfer_id === r.transfer_id && x.id !== r.id); return (+r.amount < 0 ? 'تحويل إلى ' : 'تحويل من ') + (o ? accName(o.account_id) : '؟'); }
   return k.n;
 }
+/* Open Shopify orders since the books start whose money is not in yet (COD on the way or not shipped).
+   Listed for tracking only, never counted. Paid-but-unshipped orders are excluded: their money is already in the ledger. */
+const PEND_K = ['in_delivery', 'to_ship'];
+function pendingOrders() {
+  return PEND_K.map(k => pipeBucket(k).orders.map(o => Object.assign({ k }, o))).flat().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+}
+function pendingRows(list, title) {
+  if (!list.length) return '';
+  return '<div class="exday pend"><div class="exdh"><span>' + title + '</span><span class="muted">' + finMoney(list.reduce((s, o) => s + (+o.amount || 0), 0), false) + ' متوقع · مش محسوب</span></div><div class="card">' +
+    list.map(o => '<button class="exrow cfrow pendrow" data-pipe="' + o.k + '"><span class="cfi tr" aria-hidden="true">…</span><span class="grow"><b>' + esc(o.name) + ' · ' + esc(PIPE[o.k].n) + '</b><span class="muted small">' + esc([fmtDay(o.date), /cash on delivery/i.test(o.gateway || '') ? 'COD' : o.gateway || '', o.k === 'in_delivery' && o.shipped ? 'اتشحن ' + fmtDay(o.shipped) : ''].filter(Boolean).join(' · ')) + '</span></span><b class="amt">' + finMoney(+o.amount || 0, false) + '</b></button>').join('') +
+    '</div></div>';
+}
 function cashLedger(c) {
-  const f = S.fin, qq = f.cfQ.trim().toLowerCase();
-  const list = c.rows.filter(r => (!f.cfAcc || r.account_id === f.cfAcc) &&
+  const f = S.fin, qq = f.cfQ.trim().toLowerCase(), isPend = f.cfDir === 'pending';
+  const pendAll = pendingOrders(), pend = pendAll.filter(o => !qq || [o.name, o.gateway, PIPE[o.k].n].join(' ').toLowerCase().includes(qq));
+  const list = isPend ? [] : c.rows.filter(r => (!f.cfAcc || r.account_id === f.cfAcc) &&
     (!f.cfDir || (f.cfDir === 'in' ? +r.amount > 0 && r.kind !== 'transfer' : f.cfDir === 'out' ? +r.amount < 0 && r.kind !== 'transfer' : f.cfDir === 'tr' ? r.kind === 'transfer' || r.kind === 'adjustment' : r.source === f.cfDir)) &&
     (!qq || [rowTitle(r), r.counterparty, r.note, accName(r.account_id)].join(' ').toLowerCase().includes(qq)))
     .sort((a, b) => a.txn_date === b.txn_date ? (a.created_at < b.created_at ? 1 : -1) : a.txn_date < b.txn_date ? 1 : -1);
   const lim = 150 * (f.cfMore + 1), shown = list.slice(0, lim);
   const days = {}; shown.forEach(r => (days[r.txn_date] = days[r.txn_date] || []).push(r));
   const tin = list.filter(r => r.kind !== 'transfer').reduce((s, r) => s + Math.max(0, +r.amount), 0), tout = list.filter(r => r.kind !== 'transfer').reduce((s, r) => s + Math.min(0, +r.amount), 0);
-  return '<div class="card pad cfl" id="cfLedger"><div class="fh">' + ic('list') + ' <b>كل حركة الفلوس</b><span class="muted small">' + list.length + ' حركة · داخل ' + plain(tin) + ' · خارج ' + plain(-tout) + '</span></div>' +
+  return '<div class="card pad cfl" id="cfLedger"><div class="fh">' + ic('list') + ' <b>كل حركة الفلوس</b><span class="muted small">' + (isPend ? pend.length + ' أوردر مستني تحصيل · مش محسوب في الرصيد' : list.length + ' حركة · داخل ' + plain(tin) + ' · خارج ' + plain(-tout)) + '</span></div>' +
     '<div class="toolbar noprint"><input class="inp" id="cfQ" type="search" placeholder="ابحث برقم الأوردر، المورد، الموظف…" value="' + esc(f.cfQ) + '" aria-label="بحث في حركة الفلوس">' +
     '<select class="inp" id="cfFAcc" aria-label="الحساب"><option value="">كل الحسابات</option>' + accOptions(f.cfAcc) + '</select></div>' +
-    '<div class="chips noprint">' + [['', 'الكل'], ['in', 'داخل'], ['out', 'خارج'], ['tr', 'تحويلات وتسويات'], ['shopify', 'Shopify'], ['expense', 'مصروفات'], ['payroll', 'مرتبات'], ['manual', 'يدوي']].map(([k, n]) => '<button class="chip' + (f.cfDir === k ? ' on' : '') + '" data-cdir="' + k + '">' + n + '</button>').join('') + '</div>' +
+    '<div class="chips noprint">' + [['', 'الكل'], ['pending', 'لسه متحصلش' + (pendAll.length ? ' (' + pendAll.length + ')' : '')], ['in', 'داخل'], ['out', 'خارج'], ['tr', 'تحويلات وتسويات'], ['shopify', 'Shopify'], ['expense', 'مصروفات'], ['payroll', 'مرتبات'], ['manual', 'يدوي']].map(([k, n]) => '<button class="chip' + (f.cfDir === k ? ' on' : '') + '" data-cdir="' + k + '">' + n + '</button>').join('') + '</div>' +
+    (isPend ? (pend.length ? pendingRows(pend, 'أوردرات لسه فلوسها متحصلتش') + '<p class="muted small">بتنزل في "داخل" لوحدها أول ما الأوردر يتعلّم مدفوع في Shopify.</p>' : '<div class="empty">مفيش أوردرات مستنية تحصيل' + (qq ? ' بالبحث ده' : '') + '.</div>') :
+    (qq && pend.length ? pendingRows(pend, 'لسه متحصلش (مش محسوب)') : '') +
     (shown.length ? Object.keys(days).sort().reverse().map(d => '<div class="exday"><div class="exdh"><span>' + fmtDay(d) + '</span><span class="muted">' + finMoney(days[d].filter(r => r.kind !== 'transfer').reduce((s, r) => s + (+r.amount || 0), 0), false) + '</span></div><div class="card">' +
       days[d].map(r => { const a = +r.amount || 0; return '<button class="exrow cfrow" data-cash="' + r.id + '"><span class="cfi ' + (r.kind === 'transfer' || r.kind === 'adjustment' ? 'tr' : a > 0 ? 'in' : 'out') + '" aria-hidden="true">' + (r.kind === 'transfer' ? '⇄' : a > 0 ? '+' : '−') + '</span><span class="grow"><b>' + esc(rowTitle(r)) + '</b><span class="muted small">' + esc([accName(r.account_id), r.source !== 'manual' ? SRC_N[r.source] : '', r.kind === 'expense' ? r.counterparty : '', r.note].filter(Boolean).join(' · ')) + '</span></span><b class="amt' + (a < 0 ? ' neg' : ' pos') + '">' + (a > 0 ? '+' : '') + finMoney(a, false) + '</b></button>'; }).join('') +
       '</div></div>').join('') + (list.length > lim ? '<button class="btn sm ghost" id="cfMore" style="width:100%">اعرض ' + Math.min(150, list.length - lim) + ' كمان</button>' : '')
-      : '<div class="empty">' + (c.rows.length ? 'مفيش نتائج' : 'مفيش حركة فلوس في الفترة دي لسه. مبيعات Shopify والمصروفات والمرتبات بتنزل هنا لوحدها.') + '</div>') +
+      : (qq && pend.length ? '' : '<div class="empty">' + (c.rows.length ? 'مفيش نتائج' : 'مفيش حركة فلوس في الفترة دي لسه. مبيعات Shopify والمصروفات والمرتبات بتنزل هنا لوحدها.') + '</div>'))) +
     '</div>';
 }
 
