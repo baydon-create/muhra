@@ -109,12 +109,12 @@ function viewCashflow(v) {
   const cur = periodMonths(f.ym, f.period), c = cashCalc(cur), p = cashCalc(prevPeriod(f.ym, f.period));
   const acts = '<button class="btn sm pri" id="cfAdd">' + ic('plus') + ' حركة فلوس</button>' +
     '<button class="btn sm" id="cfTr">' + ic('repeat') + '<span class="hm"> تحويل</span></button>' +
-    '<button class="btn sm ghost" id="cfAcc" aria-label="الحسابات">' + ic('wallet') + '<span class="hm">الحسابات</span></button>' +
+    '<button class="btn sm" id="cfAcc">' + ic('wallet') + ' الحسابات والأرصدة</button>' +
     '<button class="btn sm ghost" id="cfCsv" aria-label="تحميل CSV">' + ic('download') + '<span class="hm">CSV</span></button>' +
     '<button class="btn sm ghost" id="cfPrint" aria-label="طباعة أو PDF">' + ic('printer') + '<span class="hm">طباعة</span></button>';
   const burn = runway(c);
   v.innerHTML = '<div class="print-only fin-ph"><b>Muhra · قائمة التدفق النقدي</b><span>' + esc(periodName(f.ym, f.period)) + '</span></div>' + finBar(true, acts) + shopifyStatus() +
-    unmappedNote() +
+    startNote() + unmappedNote() +
     '<div class="kpis k4 fin-kpis">' +
       fkpi('الرصيد آخر الفترة', finMoney(c.closing), (c.transit ? 'منه ' + finMoney(c.transit, false) + ' لسه في الطريق' : 'كله في إيدك') , c.closing < 0 ? 'neg' : '') +
       fkpi('صافي حركة الفلوس', finMoney(c.net), delta(c.net, p.net) + ' <span>داخل ' + plain(c.inflow) + ' · خارج ' + plain(c.outflow) + '</span>', c.net < 0 ? 'neg' : 'pos') +
@@ -131,6 +131,8 @@ function viewCashflow(v) {
   $('#cfPrint').onclick = () => window.print();
   $('#plSync').onclick = () => syncShopify();
   const um = $('#cfMap', v); if (um) um.onclick = openAccounts;
+  const sz = $('#cfZero', v); if (sz) sz.onclick = startFromZero;
+  const ss = $('#cfSet', v); if (ss) ss.onclick = openAccounts;
   $('#cfCsv').onclick = () => csvDownload('muhra-cashflow-' + cur[0] + (cur.length > 1 ? '_' + cur[cur.length - 1] : '') + '.csv',
     [['التاريخ', 'الحساب', 'النوع', 'البند', 'القناة', 'المبلغ', 'المصدر', 'الجهة / الأوردر', 'ملاحظة']].concat(c.rows.slice().sort((a, b) => a.txn_date < b.txn_date ? -1 : 1).map(r => [r.txn_date, accName(r.account_id), (CASH_K[r.kind] || {}).n || r.kind, r.category ? (r.category === 'payroll' ? 'مرتبات' : (ECM[r.category] || ECM.misc).n) : '', r.channel ? CHANNELS[r.channel] || r.channel : '', +r.amount, SRC_N[r.source] || r.source, r.counterparty || '', r.note || ''])));
   $$('[data-acc]', v).forEach(b => b.onclick = () => { f.cfAcc = f.cfAcc === b.dataset.acc ? '' : b.dataset.acc; f.cfMore = 0; renderAll(); const l = $('#cfLedger'); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
@@ -152,6 +154,23 @@ function runway(c) {
   return { label: 'الفلوس تكفي', value: cash > 0 ? (Math.round(months * 10) / 10) + ' شهر' : 'خلصت', sub: 'بمعدل حرق ' + plain(-tot) + ' ج.م في الشهر', cls: months < 3 ? 'neg' : months < 6 ? 'warnk' : '' };
 }
 
+/* Until opening balances are set, the page asks where to start. */
+const balancesUnset = () => (S.fin.accts || []).length && S.fin.accts.every(a => !+a.opening_balance && String(a.opening_date) === finStart() + '-01');
+function startNote() {
+  if (!balancesUnset()) return '';
+  return '<div class="card pad cf-start noprint"><div class="fh">' + ic('wallet') + ' <b>ابدأ الأرصدة</b></div>' +
+    '<p class="small">لسه محددتش كان معاك كام في كل حساب. اختار:</p>' +
+    '<div class="row wrap"><button class="btn pri" id="cfZero">' + ic('check') + ' ابدأ من صفر النهارده</button><button class="btn" id="cfSet">' + ic('pen') + ' اكتب الرصيد الحقيقي لكل حساب</button></div>' +
+    '<p class="muted small">"من صفر النهارده": كل الحسابات تبدأ بصفر من ' + esc(fmtDay(today())) + '، واللي قبل كده ميتحسبش في الأرصدة. قائمة الأرباح والخسائر مش بتتأثر.</p></div>';
+}
+async function startFromZero() {
+  const d = today();
+  if (!confirm('كل الحسابات هتبدأ برصيد صفر من النهارده (' + d + '). أي حركة قبل كده مش هتتحسب في الأرصدة. تكمل؟')) return;
+  const { error } = await sb.from('hq_fin_accounts').update({ opening_balance: 0, opening_date: d }).in('id', S.fin.accts.map(a => a.id));
+  if (error) { console.error(error); return toast('لم يتم الحفظ — حاول مرة أخرى', 3000); }
+  closeSheet(); S.fin.ym = thisYm(); S.fin.period = 'm';
+  await loadFin(true); renderAll(); toast('الأرصدة بدأت من صفر النهارده', 1800);
+}
 function unmappedNote() {
   const gws = (S.fin.cfg.gateways || []).filter(g => !(S.fin.cfg.gateway_map || {})[g] && DEFAULT_GW(g) === 'manual');
   const bal = balanceAt('manual', today());
@@ -401,11 +420,13 @@ function openAccounts() {
   const rows = accts.map(a => Object.assign({}, a));
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">الحسابات والأرصدة</b></div><div class="sb">' +
     '<p class="muted small">الرصيد الافتتاحي = اللي كان موجود فعلًا في الحساب أول يوم في الدفاتر (' + esc(ymName(finStart())) + '). اعمل جرد لكل حساب وسجّله هنا مرة واحدة.</p>' +
+    '<div class="alert info small">' + ic('alert') + ' معندكش فلوس دلوقتي؟ <button class="linkbtn" id="accZero">ابدأ كل الحسابات من صفر النهارده</button></div>' +
     '<div id="accRows">' + rows.map(row).join('') + '</div><button class="btn sm" id="accAdd">' + ic('plus') + ' حساب جديد</button>' +
     '<div class="sectitle">طرق الدفع في Shopify</div><div class="muted small">كل تحصيل من Shopify بينزل في الحساب اللي تختاره لطريقة الدفع بتاعته. لو غيّرت، كل الحركات اللي فاتت بتتنقل.</div>' +
     (gws.length ? gws.map((g, i) => '<div class="g2 gwrow"><div class="gwn" dir="auto" id="gwl' + i + '">' + esc(g) + '</div><div><select class="inp" id="gw' + i + '" aria-labelledby="gwl' + i + '">' + accOptions(map[g] || DEFAULT_GW(g)) + '</select></div></div>').join('') : '<div class="muted small">لسه مفيش مدفوعات متزامنة.</div>') +
     '</div><div class="sf"><button class="btn pri" id="accSave">حفظ</button><button class="btn ghost" id="accNo">إلغاء</button></div>');
   $('#x').onclick = closeSheet; $('#accNo').onclick = closeSheet;
+  $('#accZero').onclick = startFromZero;
   $('#accAdd').onclick = () => { const i = rows.length; rows.push({ type: 'cash', active: true, opening_date: finStart() + '-01', _new: true }); $('#accRows').insertAdjacentHTML('beforeend', row(rows[i], i)); $('#an' + i).focus(); };
   $('#accSave').onclick = async () => {
     const up = [];
