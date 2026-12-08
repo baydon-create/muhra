@@ -1,0 +1,202 @@
+// Muhra HQ — Shopify sales into the profit & loss statement.
+// Totals Shopify orders per month and channel and writes them to public.hq_fin_sales (source = 'shopify').
+//   web                  -> web     (the online store)
+//   shopify_draft_order  -> social  (orders the team creates from Instagram / WhatsApp DMs)
+//   pos                  -> popup   (Shopify POS: store, pop-ups, exhibitions)
+//   anything else        -> other
+// Cancelled and test orders are left out (refused COD deliveries end up cancelled).
+// Refunds count against the month the order was placed in.
+//
+// Callers: pg_cron through public.hq_fin_shopify_kick() with the x-sync-secret header (hq_private.fin_shopify_secret),
+// or a signed-in admin from the hub. Uses the same Shopify secrets as shopify-products.
+//
+// POST { months?: ['2026-12', …] } or { backfill: 12 }   (default: this month and last month, Cairo time)
+//   -> { months: [{ month, orders, net, skipped? }], note }
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+const STATIC_TOKEN = (Deno.env.get('SHOPIFY_ADMIN_TOKEN') ?? '').trim();
+const CLIENT_ID = (Deno.env.get('SHOPIFY_CLIENT_ID') ?? '').trim();
+const CLIENT_SECRET = (Deno.env.get('SHOPIFY_CLIENT_SECRET') ?? '').trim();
+const DOMAIN = (Deno.env.get('SHOPIFY_DOMAIN') ?? '').trim() || 'muhrastore-2.myshopify.com';
+const GQL = `https://${DOMAIN}/admin/api/2025-01/graphql.json`;
+const TZ = 'Africa/Cairo';
+
+let cachedToken = '';
+let cachedUntil = 0;
+async function getToken(force = false): Promise<string> {
+  if (CLIENT_ID && CLIENT_SECRET) {
+    if (!force && cachedToken && Date.now() < cachedUntil) return cachedToken;
+    try {
+      const r = await fetch(`https://${DOMAIN}/admin/oauth/access_token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: CLIENT_ID, client_secret: CLIENT_SECRET }),
+      });
+      if (!r.ok) throw new Error(`token ${r.status}`);
+      const d = await r.json();
+      cachedToken = d.access_token;
+      cachedUntil = Date.now() + (Number(d.expires_in) || 86_399) * 1000 - 600_000;
+      return cachedToken;
+    } catch (e) {
+      if (!STATIC_TOKEN) throw e;
+    }
+  }
+  if (!STATIC_TOKEN) throw new Error('Shopify is not connected: missing SHOPIFY secrets.');
+  return STATIC_TOKEN;
+}
+// deno-lint-ignore no-explicit-any
+async function gql(query: string, variables: Record<string, unknown> = {}): Promise<any> {
+  const send = (t: string) => fetch(GQL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': t }, body: JSON.stringify({ query, variables }) });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let r = await send(await getToken());
+    if (r.status === 401 && CLIENT_ID) r = await send(await getToken(true));
+    if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1))); continue; }
+    if (!r.ok) throw new Error(`Shopify ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    const d = await r.json();
+    // deno-lint-ignore no-explicit-any
+    if (d.errors?.some((e: any) => e.extensions?.code === 'THROTTLED')) { await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1))); continue; }
+    if (d.errors) throw new Error('Shopify: ' + JSON.stringify(d.errors).slice(0, 300));
+    return d.data;
+  }
+  throw new Error('Shopify is rate limiting; try again in a minute.');
+}
+
+const ORDERS = `query($q: String!, $after: String) {
+  orders(first: 250, after: $after, query: $q, sortKey: CREATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      sourceName test cancelledAt subtotalLineItemsQuantity
+      subtotalPriceSet { shopMoney { amount } }
+      totalDiscountsSet { shopMoney { amount } }
+      totalShippingPriceSet { shopMoney { amount } }
+      totalRefundedSet { shopMoney { amount } }
+      totalRefundedShippingSet { shopMoney { amount } }
+    }
+  }
+}`;
+
+const ym = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit' }).format(d).slice(0, 7);
+function addMonths(m: string, n: number) {
+  let y = +m.slice(0, 4), mo = +m.slice(5) + n;
+  y += Math.floor((mo - 1) / 12); mo = ((mo - 1) % 12 + 12) % 12 + 1;
+  return `${y}-${String(mo).padStart(2, '0')}`;
+}
+const amt = (x: { shopMoney?: { amount?: string } } | null) => Number(x?.shopMoney?.amount ?? 0) || 0;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+function channelOf(src: string | null) {
+  const s = (src || 'web').toLowerCase();
+  if (s === 'web') return 'web';
+  if (s === 'shopify_draft_order' || /instagram|facebook|whatsapp|tiktok/.test(s)) return 'social';
+  if (s === 'pos') return 'popup';
+  return 'other';
+}
+
+type Tot = { orders: number; units: number; gross: number; discounts: number; returns_value: number; returned_orders: number; shipping_collected: number };
+async function monthTotals(m: string) {
+  const q = `created_at:>=${m}-01 created_at:<${addMonths(m, 1)}-01 test:false`;   // dates are read in the shop's time zone
+  const by: Record<string, Tot> = {};
+  let after: string | null = null, seen = 0;
+  for (let page = 0; page < 80; page++) {
+    const d = await gql(ORDERS, { q, after });
+    for (const o of d.orders.nodes) {
+      seen++;
+      if (o.test || o.cancelledAt) continue;
+      const c = channelOf(o.sourceName);
+      const t = by[c] ??= { orders: 0, units: 0, gross: 0, discounts: 0, returns_value: 0, returned_orders: 0, shipping_collected: 0 };
+      const disc = amt(o.totalDiscountsSet), refunded = amt(o.totalRefundedSet), refShip = amt(o.totalRefundedShippingSet);
+      t.orders++;
+      t.units += o.subtotalLineItemsQuantity || 0;
+      t.gross += amt(o.subtotalPriceSet) + disc;        // subtotal is after discounts, before shipping
+      t.discounts += disc;
+      t.shipping_collected += Math.max(0, amt(o.totalShippingPriceSet) - refShip);
+      const itemsRefunded = Math.max(0, refunded - refShip);
+      if (itemsRefunded > 0) { t.returns_value += itemsRefunded; t.returned_orders++; }
+    }
+    if (!d.orders.pageInfo.hasNextPage) return { by, seen, complete: true };
+    after = d.orders.pageInfo.endCursor;
+  }
+  return { by, seen, complete: false };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  const url = Deno.env.get('SUPABASE_URL')!;
+  const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+
+  // Who is calling: the hourly job (secret header) or an admin in the hub (their session)
+  const secret = req.headers.get('x-sync-secret');
+  let allowed = false;
+  if (secret) {
+    const { data } = await db.from('hq_private').select('value').eq('key', 'fin_shopify_secret').maybeSingle();
+    allowed = !!data?.value && data.value === secret;
+  } else if (req.headers.get('Authorization')) {
+    const user = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization')! } } });
+    const { data } = await user.rpc('hq_is_admin');
+    allowed = data === true;
+  }
+  if (!allowed) return json({ error: 'Admins only.' }, 403);
+
+  const body = await req.json().catch(() => ({}));
+  const now = ym(new Date());
+  let months: string[] = Array.isArray(body.months) ? body.months.filter((m: unknown) => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m) && m <= now) : [];
+  const back = Math.min(24, Math.max(0, Number(body.backfill) || 0));
+  if (back) months = Array.from({ length: back }, (_, i) => addMonths(now, -i));
+  if (!months.length) months = [now, addMonths(now, -1)];
+  months = [...new Set(months)].slice(0, 24).sort();
+
+  const stamp = new Date().toISOString();
+  try {
+    // Without read_all_orders Shopify only returns the last 60 days; older months would wrongly read as zero.
+    const sc = await gql('{ currentAppInstallation { accessScopes { handle } } }');
+    // deno-lint-ignore no-explicit-any
+    const scopes: string[] = (sc.currentAppInstallation?.accessScopes ?? []).map((s: any) => s.handle);
+    if (!scopes.includes('read_orders')) throw new Error('The Shopify app needs the read_orders permission.');
+    const allOrders = scopes.includes('read_all_orders');
+    const cutoff = new Date(Date.now() - 60 * 86400_000);
+    const out: { month: string; orders?: number; net?: number; skipped?: string }[] = [];
+
+    for (const m of months) {
+      const monthStart = new Date(`${m}-01T00:00:00+02:00`);
+      if (!allOrders && monthStart < cutoff) { out.push({ month: m, skipped: 'older than 60 days' }); continue; }
+      const { by, complete } = await monthTotals(m);
+      if (!complete) { out.push({ month: m, skipped: 'too many orders to read in one run' }); continue; }
+      const rows = Object.entries(by).map(([channel, t]) => ({
+        month: `${m}-01`, channel, source: 'shopify', synced_at: stamp, updated_at: stamp, created_by: 'shopify',
+        orders: t.orders, units: t.units, gross: r2(t.gross), discounts: r2(t.discounts), returns_value: r2(t.returns_value),
+        returned_orders: t.returned_orders, shipping_collected: r2(t.shipping_collected),
+      }));
+      if (rows.length) {
+        const { error } = await db.from('hq_fin_sales').upsert(rows, { onConflict: 'month,channel,source' });
+        if (error) throw error;
+      }
+      // a channel whose orders were all cancelled this month drops out
+      const keep = rows.map((r) => r.channel);
+      let del = db.from('hq_fin_sales').delete().eq('month', `${m}-01`).eq('source', 'shopify');
+      if (keep.length) del = del.not('channel', 'in', `(${keep.join(',')})`);
+      const { error: de } = await del;
+      if (de) throw de;
+      out.push({ month: m, orders: rows.reduce((a, r) => a + r.orders, 0), net: r2(rows.reduce((a, r) => a + r.gross - r.discounts - r.returns_value, 0)) });
+    }
+
+    const skipped = out.filter((x) => x.skipped);
+    const note = skipped.length && !allOrders
+      ? `Shopify only shares the last 60 days of orders with this app. To bring older months in, add the read_all_orders permission to the app.`
+      : null;
+    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note }).eq('id', 1);
+    return json({ months: out, note });
+  } catch (e) {
+    const msg = String((e as Error)?.message || e).slice(0, 400);
+    console.error('shopify-sales', msg);
+    await db.from('hq_fin_settings').update({ shopify_error: msg }).eq('id', 1);
+    return json({ error: msg }, 502);
+  }
+});

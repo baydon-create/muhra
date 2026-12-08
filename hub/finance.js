@@ -104,6 +104,40 @@ async function finSave(q, okMsg) {
   await loadFin(true); renderAll(); if (okMsg) toast(okMsg, 1200);
   return true;
 }
+/* Shopify sync: the shopify-sales edge function writes source='shopify' rows. It also runs hourly by cron. */
+function shopifyMonths(ym) { const now = today().slice(0, 7), set = new Set([now, ymAdd(now, -1)]); if (ym && ym <= now) set.add(ym); return [...set]; }
+async function syncShopify(opts) {
+  opts = opts || {};
+  if (S.fin.syncing) return false;
+  S.fin.syncing = true; if (!opts.quiet) renderAll();
+  let ok = false;
+  try {
+    const body = opts.backfill ? { backfill: opts.backfill } : { months: opts.months || shopifyMonths(S.fin.ym) };
+    const { data, error } = await sb.functions.invoke('shopify-sales', { body });
+    if (error || (data && data.error)) { console.warn('shopify sync', error || data.error); if (!opts.quiet) toast('مزامنة Shopify فشلت — هنحاول تاني تلقائي', 3000); }
+    else { ok = true; if (!opts.quiet) toast('اتحدثت مبيعات Shopify', 1200); }
+  } catch (e) { console.warn('shopify sync', e); if (!opts.quiet) toast('مزامنة Shopify فشلت', 3000); }
+  S.fin.syncing = false; S.fin.autoSynced = true;
+  await loadFin(true); renderAll();
+  return ok;
+}
+/* Once per session: refresh if the last sync is older than 30 minutes. */
+function autoSyncShopify() {
+  const f = S.fin;
+  if (f.autoSynced || f.syncing || !f.loaded || f.missing || f.error || !isAdmin()) return;
+  f.autoSynced = true;
+  const last = f.cfg.shopify_synced_at ? Date.parse(f.cfg.shopify_synced_at) : 0;
+  if (Date.now() - last > 30 * 60 * 1000) syncShopify({ quiet: true });
+}
+function shopifyStatus() {
+  const f = S.fin, cfg = f.cfg;
+  const when = cfg.shopify_synced_at ? 'آخر مزامنة ' + fmtTime(cfg.shopify_synced_at) : 'لسه متزامنش';
+  const err = cfg.shopify_error ? ' <span class="neg">· آخر محاولة فشلت</span>' : '';
+  const note = cfg.shopify_note ? ' <span class="muted">· ' + esc(cfg.shopify_note) + '</span>' : '';
+  return '<div class="fin-sync noprint" role="status">' + ic('bag') + '<span class="grow">مبيعات Shopify بتتسحب تلقائي كل ساعة · ' + when + err + note + '</span>' +
+    '<button class="btn sm ghost" id="plSync"' + (f.syncing ? ' disabled aria-busy="true"' : '') + '>' + ic('repeat') + (f.syncing ? ' جاري المزامنة…' : ' زامن دلوقتي') + '</button></div>';
+}
+
 /* Ready to draw? Otherwise shows loading, setup or error, and returns false. */
 function finGate(v) {
   if (!isAdmin()) { v.innerHTML = '<div class="empty">الصفحة دي للمديرين بس</div>'; return false; }
@@ -257,12 +291,13 @@ function viewFinance(v) {
   if (!finGate(v)) return;
   const f = S.fin, cur = periodMonths(f.ym, f.period), c = finCalc(cur), p = finCalc(prevPeriod(f.ym, f.period));
   const thisMonthSales = f.sales.filter(r => ymOf(r.month) === f.ym).length;
+  autoSyncShopify();
   const acts = '<button class="btn sm" id="plSales">' + ic('bag') + ' مبيعات ' + esc(AR_MONTHS[+f.ym.slice(5) - 1]) + '</button>' +
     '<button class="btn sm ghost" id="plCsv" aria-label="تحميل CSV">' + ic('download') + '<span class="hm">CSV</span></button>' +
     '<button class="btn sm ghost" id="plPrint" aria-label="طباعة أو PDF">' + ic('printer') + '<span class="hm">طباعة</span></button>' +
     '<button class="btn sm ghost" id="plCfg" aria-label="إعدادات المالية">' + ic('key') + '<span class="hm">الإعدادات</span></button>';
-  v.innerHTML = '<div class="print-only fin-ph"><b>Muhra · قائمة الدخل</b><span>' + esc(periodName(f.ym, f.period)) + '</span></div>' + finBar(true, acts) +
-    (!thisMonthSales && f.period === 'm' ? '<div class="alert info fin-nudge noprint">' + ic('alert') + ' لسه مفيش مبيعات مسجلة لشهر ' + esc(AR_MONTHS[+f.ym.slice(5) - 1]) + '. <button class="linkbtn" id="plSales2">سجّلها من Shopify والقنوات التانية</button></div>' : '') +
+  v.innerHTML = '<div class="print-only fin-ph"><b>Muhra · قائمة الدخل</b><span>' + esc(periodName(f.ym, f.period)) + '</span></div>' + finBar(true, acts) + shopifyStatus() +
+    (!thisMonthSales && f.period === 'm' ? '<div class="alert info fin-nudge noprint">' + ic('alert') + ' مفيش مبيعات لشهر ' + esc(AR_MONTHS[+f.ym.slice(5) - 1]) + ' لسه. Shopify بيتسحب لوحده؛ <button class="linkbtn" id="plSales2">ضيف مبيعات المعارض والجملة يدوي</button></div>' : '') +
     '<div class="kpis k4 fin-kpis">' +
       fkpi('صافي المبيعات', finMoney(c.netSales), delta(c.netSales, p.netSales) + (c.orders ? ' <span>' + c.orders + ' أوردر · متوسط ' + plain(c.netSales / c.orders) + '</span>' : '')) +
       fkpi('مجمل الربح', finMoney(c.gp), (c.revenue ? 'هامش ' + fmtPct(c.gp / c.revenue * 100) + ' ' : '') + delta(c.gp, p.gp)) +
@@ -270,22 +305,31 @@ function viewFinance(v) {
       fkpi('المصروفات الكلية', finMoney(c.cogs + c.opex), delta(c.cogs + c.opex, p.cogs + p.opex, false)) +
     '</div>' +
     (c.any || p.any ? '<div class="fin-grid">' + finTrend(f.period === 'm' ? f.ym : cur[cur.length - 1]) + finChecks(c) + channelMix(c) + '</div>' + plTable(c, p)
-      : '<div class="empty fin-empty"><b>ابدأ القائمة المالية</b><p>سجّل مبيعات الشهر، وأضف المصروفات من صفحة المصروفات، وجهّز المرتبات. القائمة بتتبني لوحدها.</p><div class="row wrap" style="justify-content:center"><button class="btn pri" id="plSales3">' + ic('bag') + ' سجّل المبيعات</button><button class="btn" data-go2="expenses">' + ic('wallet') + ' المصروفات</button><button class="btn" data-go2="payroll">' + ic('payroll') + ' المرتبات</button></div></div>');
+      : '<div class="empty fin-empty"><b>ابدأ القائمة المالية</b><p>مبيعات Shopify بتتسحب تلقائي. ضيف المبيعات التانية، والمصروفات من صفحة المصروفات، وجهّز المرتبات. القائمة بتتبني لوحدها.</p><div class="row wrap" style="justify-content:center"><button class="btn pri" id="plSales3">' + ic('bag') + ' مبيعات يدوي</button><button class="btn" data-go2="expenses">' + ic('wallet') + ' المصروفات</button><button class="btn" data-go2="payroll">' + ic('payroll') + ' المرتبات</button></div></div>');
   bindFinBar(v, true);
   ['#plSales', '#plSales2', '#plSales3'].forEach(q => { const b = $(q, v); if (b) b.onclick = () => openSales(f.ym); });
   $$('[data-go2]', v).forEach(b => b.onclick = () => go(b.dataset.go2));
   $('#plPrint').onclick = () => window.print();
   $('#plCfg').onclick = openFinSettings;
+  $('#plSync').onclick = () => syncShopify();
   $('#plCsv').onclick = () => csvDownload('muhra-pnl-' + cur[0] + (cur.length > 1 ? '_' + cur[cur.length - 1] : '') + '.csv',
     [['البند', periodName(f.ym, f.period), 'الفترة اللي قبل']].concat(plRows(c, p).map(r => r.k === 'sec' ? [r.l, '', ''] : [r.l, Math.round(r.a), Math.round(r.b)])));
 }
 
-/* Sales for one month: a card per channel. */
+/* Sales for one month. Shopify rows are read-only; the rest are typed in per channel. */
 function openSales(ym) {
-  const rows = Object.fromEntries(S.fin.sales.filter(r => ymOf(r.month) === ym).map(r => [r.channel, r]));
+  const mine = S.fin.sales.filter(r => ymOf(r.month) === ym);
+  const shop = mine.filter(r => r.source === 'shopify');
+  const rows = Object.fromEntries(mine.filter(r => (r.source || 'manual') === 'manual').map(r => [r.channel, r]));
   const F = [['orders', 'عدد الأوردرات'], ['units', 'عدد القطع'], ['gross', 'إجمالي المبيعات (ج.م)'], ['discounts', 'خصومات وكوبونات'], ['returns_value', 'قيمة المرتجعات'], ['returned_orders', 'أوردرات مرتجعة'], ['shipping_collected', 'شحن محصّل من العملاء']];
-  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">مبيعات ' + esc(ymName(ym)) + '</b></div><div class="sb">' +
-    '<p class="muted small">من Shopify: Analytics ← Reports ← Sales over time للشهر. القنوات التانية (الدايركت والمعارض) من دفترها. سيب الخانة فاضية لو مفيش.</p>' +
+  const shopBox = shop.length
+    ? '<div class="card pad chbox shopbox"><div class="row"><b class="grow">' + ic('bag') + ' من Shopify (تلقائي)</b><span class="muted small">' + (S.fin.cfg.shopify_synced_at ? fmtTime(S.fin.cfg.shopify_synced_at) : '') + '</span></div>' +
+      '<div class="tscroll"><table class="pl shopt"><thead><tr><th>القناة</th><th>أوردرات</th><th>إجمالي</th><th>خصومات</th><th>مرتجعات</th><th>شحن</th></tr></thead><tbody>' +
+      shop.map(r => '<tr><td>' + esc(CHANNELS[r.channel] || r.channel) + '</td><td>' + (+r.orders || 0) + '</td><td>' + plain(+r.gross || 0) + '</td><td>' + plain(+r.discounts || 0) + '</td><td>' + plain(+r.returns_value || 0) + '</td><td>' + plain(+r.shipping_collected || 0) + '</td></tr>').join('') +
+      '</tbody></table></div><div class="muted small">بتتحدث كل ساعة. الإلغاءات مش محسوبة، والمرتجعات بتتحسب على شهر الأوردر.</div></div>'
+    : '<div class="alert info">' + ic('alert') + ' مفيش أوردرات Shopify متزامنة للشهر ده. دوس "زامن دلوقتي" في صفحة القائمة.</div>';
+  sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">مبيعات ' + esc(ymName(ym)) + '</b></div><div class="sb">' + shopBox +
+    '<div class="sectitle">مبيعات برة Shopify</div><p class="muted small">المعارض والجملة والبيع المباشر اللي مااتسجلش على Shopify. متكررش أرقام Shopify هنا. سيب الخانة فاضية لو مفيش.</p>' +
     Object.entries(CHANNELS).map(([k, n]) => { const r = rows[k] || {}; return '<fieldset class="card pad chbox"><legend>' + n + '</legend><div class="g3">' + F.map(([fk, fl]) => '<div><label class="lb" for="s_' + k + '_' + fk + '">' + fl + '</label>' + numInp('s_' + k + '_' + fk, r[fk] ? Math.round(+r[fk] * 100) / 100 : '') + '</div>').join('') + '</div></fieldset>'; }).join('') +
     '</div><div class="sf"><button class="btn pri" id="sSave">حفظ</button><button class="btn ghost" id="sCancel">إلغاء</button></div>');
   $('#x').onclick = closeSheet; $('#sCancel').onclick = closeSheet;
@@ -293,13 +337,13 @@ function openSales(ym) {
     const btn = $('#sSave'); btn.disabled = true; btn.textContent = 'جاري الحفظ…';
     const up = [], del = [];
     Object.keys(CHANNELS).forEach(k => {
-      const rec = { month: ym + '-01', channel: k, created_by: S.me.id, updated_at: new Date().toISOString() };
+      const rec = { month: ym + '-01', channel: k, source: 'manual', created_by: S.me.id, updated_at: new Date().toISOString() };
       F.forEach(([fk]) => { const n = toNum($('#s_' + k + '_' + fk).value); rec[fk] = /orders|units/.test(fk) ? Math.max(0, Math.round(n)) : Math.max(0, Math.round(n * 100) / 100); });
       if (F.some(([fk]) => rec[fk] > 0)) up.push(rec); else if (rows[k]) del.push(rows[k].id);
     });
     let ok = true;
-    if (up.length) { const { error } = await sb.from('hq_fin_sales').upsert(up, { onConflict: 'month,channel' }); if (error) { ok = false; console.error(error); } }
-    if (ok && del.length) { const { error } = await sb.from('hq_fin_sales').delete().in('id', del); if (error) { ok = false; console.error(error); } }
+    if (up.length) { const { error } = await sb.from('hq_fin_sales').upsert(up, { onConflict: 'month,channel,source' }); if (error) { ok = false; console.error(error); } }
+    if (ok && del.length) { const { error } = await sb.from('hq_fin_sales').delete().in('id', del).eq('source', 'manual'); if (error) { ok = false; console.error(error); } }
     if (!ok) { btn.disabled = false; btn.textContent = 'حفظ'; return toast('لم يتم الحفظ — حاول مرة أخرى', 3000); }
     closeSheet(); await loadFin(true); renderAll(); toast('اتسجلت المبيعات', 1200);
   };
@@ -309,10 +353,18 @@ function openFinSettings() {
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">إعدادات المالية</b></div><div class="sb">' +
     '<label class="lb" for="cTax">نسبة ضريبة الدخل التقديرية (%)</label>' + numInp('cTax', cfg.tax_rate, '22.5') +
     '<div class="muted small" style="margin-top:4px">بتتخصم من الربح التشغيلي لو موجب. 22.5% هي ضريبة الشركات في مصر. خليها 0 لو مش عايز تحسبها.</div>' +
+    '<div class="sectitle">مبيعات Shopify</div><div class="muted small">بتتسحب كل ساعة للشهر الحالي واللي قبله. لو محتاج تعيد سحب سنة كاملة (بعد تعديل أوردرات قديمة مثلاً):</div>' +
+    '<button class="btn sm" id="cBackfill" style="margin-top:8px">' + ic('repeat') + ' اسحب آخر 12 شهر من Shopify</button>' +
     '<div class="sectitle">الميزانية الشهرية لكل بند</div><div class="muted small">بتظهر في صفحة المصروفات كمؤشر صرف. سيبها فاضية للبنود اللي مالهاش ميزانية.</div>' +
     Object.entries(FIN_GROUPS).map(([g, gn]) => '<fieldset class="card pad chbox"><legend>' + gn + '</legend><div class="g2">' + EXP_CATS.filter(c => c.g === g).map(c => '<div><label class="lb" for="bd_' + c.k + '">' + c.n + '</label>' + numInp('bd_' + c.k, b[c.k] || '') + '</div>').join('') + '</div></fieldset>').join('') +
     '</div><div class="sf"><button class="btn pri" id="cSave">حفظ</button></div>');
   $('#x').onclick = closeSheet;
+  $('#cBackfill').onclick = async () => {
+    const b = $('#cBackfill'); b.disabled = true; b.textContent = 'جاري السحب… ممكن ياخد دقيقة';
+    const ok = await syncShopify({ backfill: 12, quiet: true });
+    b.disabled = false; b.textContent = ok ? 'تم' : 'فشل — حاول تاني';
+    toast(ok ? 'اتسحبت مبيعات 12 شهر' : 'السحب فشل', 2000);
+  };
   $('#cSave').onclick = async () => {
     const budgets = {}; EXP_CATS.forEach(c => { const n = toNum($('#bd_' + c.k).value); if (n > 0) budgets[c.k] = n; });
     const tax = Math.min(100, Math.max(0, toNum($('#cTax').value)));
