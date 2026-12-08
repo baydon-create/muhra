@@ -9,11 +9,17 @@
 // Cost of goods = each variant's unit cost in Shopify (Inventory -> Cost per item) x units kept after refunds.
 // Months before hq_fin_settings.start_month are never read.
 //
+// Cash flow: every successful payment (SALE / CAPTURE) and money back out (REFUND / CHANGE) becomes one row in
+// public.hq_fin_cash (source = 'shopify', ref = transaction id), on the day it was processed, in the account mapped
+// to its gateway (hq_fin_settings.gateway_map, else the defaults below). Pending COD sales, failed card attempts and
+// voids move no money and are skipped. Hourly runs read orders changed in the last 3 days; a backfill reads every
+// order changed since start_month.
+//
 // Callers: pg_cron through public.hq_fin_shopify_kick() with the x-sync-secret header (hq_private.fin_shopify_secret),
 // or a signed-in admin from the hub. Uses the same Shopify secrets as shopify-products.
 //
 // POST { months?: ['2026-12', …] } or { backfill: 12 }   (default: this month and last month, Cairo time)
-//   -> { months: [{ month, orders, net, cogs, skipped? }], note }
+//   -> { months: [{ month, orders, net, cogs, skipped? }], cash: { rows, since }, note }
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const CORS = {
@@ -86,6 +92,68 @@ const ORDERS = `query($q: String!, $after: String) {
     }
   }
 }`;
+
+// Payments only: no line items, so pages can be bigger.
+const TXNS = `query($q: String!, $after: String) {
+  orders(first: 50, after: $after, query: $q, sortKey: UPDATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      name sourceName test
+      transactions(first: 20) { id kind status gateway processedAt amountSet { shopMoney { amount } } }
+    }
+  }
+}`;
+const IN_KINDS = new Set(['SALE', 'CAPTURE']), OUT_KINDS = new Set(['REFUND', 'CHANGE']);
+function defaultAccount(gateway: string) {
+  const g = gateway.toLowerCase();
+  if (/cash on delivery|\bcod\b/.test(g)) return 'cod';
+  if (/paymob|card|visa|valu|fawry|kashier|accept/.test(g)) return 'paymob';
+  if (g === 'cash') return 'cash';
+  if (/instapay/.test(g)) return 'instapay';
+  if (/wallet|vodafone/.test(g)) return 'wallet';
+  if (/bank/.test(g)) return 'bank';
+  return 'manual';
+}
+const cairoDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+
+// deno-lint-ignore no-explicit-any
+async function syncCash(db: any, since: string, start: string, map: Record<string, string>, accounts: Set<string>, stamp: string) {
+  const q = `updated_at:>=${since} test:false`;
+  const gateways = new Map<string, number>();
+  // deno-lint-ignore no-explicit-any
+  const rows: any[] = [];
+  let after: string | null = null, complete = false;
+  for (let page = 0; page < 400; page++) {
+    const d = await gql(TXNS, { q, after });
+    for (const o of d.orders.nodes) {
+      if (o.test) continue;
+      for (const t of o.transactions ?? []) {
+        if (t.status !== 'SUCCESS' || !(IN_KINDS.has(t.kind) || OUT_KINDS.has(t.kind))) continue;
+        const a = amt(t.amountSet);
+        if (!a || !t.processedAt) continue;
+        const day = cairoDay(t.processedAt);
+        if (day.slice(0, 7) < start) continue;
+        const gw = t.gateway || 'manual';
+        gateways.set(gw, (gateways.get(gw) ?? 0) + 1);
+        let acct = map[gw] || defaultAccount(gw);
+        if (!accounts.has(acct)) acct = 'manual';
+        const out = OUT_KINDS.has(t.kind);
+        rows.push({
+          txn_date: day, account_id: acct, amount: r2(out ? -a : a), kind: out ? 'refund' : 'sale_receipt',
+          channel: channelOf(o.sourceName), source: 'shopify', ref: t.id, counterparty: o.name,
+          note: `${gw}${t.kind === 'CHANGE' ? ' · باقي للعميل' : ''}`, created_by: 'shopify', updated_at: stamp,
+        });
+      }
+    }
+    if (!d.orders.pageInfo.hasNextPage) { complete = true; break; }
+    after = d.orders.pageInfo.endCursor;
+  }
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await db.from('hq_fin_cash').upsert(rows.slice(i, i + 500), { onConflict: 'source,ref' });
+    if (error) throw error;
+  }
+  return { rows: rows.length, since, complete, gateways: [...gateways.keys()].sort() };
+}
 
 const VARIANTS = `query($after: String) {
   productVariants(first: 100, after: $after) {
@@ -185,9 +253,12 @@ Deno.serve(async (req) => {
   const back = Math.min(24, Math.max(0, Number(body.backfill) || 0));
   if (back) months = Array.from({ length: back }, (_, i) => addMonths(now, -i));
   if (!months.length) months = [now, addMonths(now, -1)];
-  const { data: cfg } = await db.from('hq_fin_settings').select('start_month').eq('id', 1).maybeSingle();
+  const { data: cfg } = await db.from('hq_fin_settings').select('start_month, gateway_map, gateways').eq('id', 1).maybeSingle();
   const start = String(cfg?.start_month || '2026-11-01').slice(0, 7);
   months = [...new Set(months)].filter((m) => m >= start).slice(0, 24).sort();
+  // payments: a backfill (or { cash: 'all' }) re-reads everything since the books start, hourly runs the last 3 days
+  const recent = new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10);
+  const cashSince = back || body.cash === 'all' ? `${start}-01` : (recent < `${start}-01` ? `${start}-01` : recent);
 
   const stamp = new Date().toISOString();
   try {
@@ -226,13 +297,18 @@ Deno.serve(async (req) => {
       out.push({ month: m, orders: rows.reduce((a, r) => a + r.orders, 0), net: r2(rows.reduce((a, r) => a + r.gross - r.discounts - r.returns_value, 0)), cogs: r2(rows.reduce((a, r) => a + r.cogs, 0)) });
     }
 
+    const { data: accts } = await db.from('hq_fin_accounts').select('id');
+    // deno-lint-ignore no-explicit-any
+    const cash = await syncCash(db, cashSince, start, (cfg?.gateway_map ?? {}) as Record<string, string>, new Set((accts ?? []).map((a: any) => a.id)), stamp);
+    const seenGw = [...new Set([...(Array.isArray(cfg?.gateways) ? cfg.gateways : []), ...cash.gateways])].sort();
+
     const skipped = out.filter((x) => x.skipped);
     const note = skipped.length && !allOrders
       ? `Shopify only shares the last 60 days of orders with this app. To bring older months in, add the read_all_orders permission to the app.`
       : null;
-    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note,
+    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note, gateways: seenGw,
       cost_missing: [...missing].map(([title, units]) => ({ title, units })).sort((a, b) => b.units - a.units).slice(0, 50) }).eq('id', 1);
-    return json({ months: out, note });
+    return json({ months: out, cash, note });
   } catch (e) {
     const msg = String((e as Error)?.message || e).slice(0, 400);
     console.error('shopify-sales', msg);

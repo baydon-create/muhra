@@ -75,7 +75,7 @@ const opts = (obj, sel) => Object.entries(obj).map(([k, n]) => '<option value="'
 const numInp = (id, val, ph) => '<input class="inp num" id="' + id + '" inputmode="decimal" dir="ltr" autocomplete="off" value="' + (val ? esc(val) : '') + '" placeholder="' + (ph || '0') + '">';
 
 /* ───────── DATA ───────── */
-S.fin = { loaded: false, loading: null, missing: false, error: false, sales: [], exp: [], emps: [], pay: [], cfg: { tax_rate: 22.5, budgets: {} }, ym: today().slice(0, 7), period: 'm', grp: '', q: '' };
+S.fin = { loaded: false, loading: null, missing: false, error: false, sales: [], exp: [], emps: [], pay: [], accts: [], cash: [], cashMissing: false, cfg: { tax_rate: 22.5, budgets: {} }, ym: today().slice(0, 7), period: 'm', grp: '', q: '' };
 function loadFin(force) {
   if (S.fin.loading) return S.fin.loading;
   if (S.fin.loaded && !force) return Promise.resolve();
@@ -85,9 +85,14 @@ function loadFin(force) {
       sb.from('hq_fin_expenses').select('*').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).limit(5000),
       sb.from('hq_fin_employees').select('*').order('created_at'),
       sb.from('hq_fin_payroll').select('*').order('period', { ascending: false }).limit(5000),
-      sb.from('hq_fin_settings').select('*').eq('id', 1).maybeSingle()
+      sb.from('hq_fin_settings').select('*').eq('id', 1).maybeSingle(),
+      sb.from('hq_fin_accounts').select('*').order('sort'),
+      typeof loadCash === 'function' ? loadCash() : Promise.resolve({ data: [] })
     ]);
-    const bad = r.find(x => x.error);
+    const cashErr = r[5].error || r[6].error;   // cash flow tables are optional for the other pages
+    if (cashErr) console.warn('cash flow load', cashErr);
+    S.fin.cashMissing = !!cashErr; S.fin.accts = cashErr ? [] : r[5].data || []; S.fin.cash = cashErr ? [] : r[6].data || [];
+    const bad = r.slice(0, 5).find(x => x.error);
     S.fin.loaded = true; S.fin.loading = null;
     if (bad) {
       const e = bad.error || {};
@@ -437,18 +442,18 @@ function viewExpenses(v) {
   $$('[data-exp]', v).forEach(b => b.onclick = () => openExpense(b.dataset.exp));
   const bud = $('#exBud', v); if (bud) bud.onclick = openFinSettings;
   $('#exQ').oninput = e => { f.q = e.target.value; clearTimeout(S._exq); S._exq = setTimeout(() => { renderAll(); const q = $('#exQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 300); };
-  $('#exCsv').onclick = () => csvDownload('muhra-expenses-' + ym + '.csv', [['التاريخ', 'البند', 'المجموعة', 'المورد', 'المبلغ', 'طريقة الدفع', 'ثابت', 'ملاحظة']].concat(list.map(e => { const c = ECM[e.category] || ECM.misc; return [e.spent_on, c.n, FIN_GROUPS[c.g], e.vendor || '', +e.amount, PAY_METHODS[e.method] || '', e.recurring ? 'نعم' : '', e.note || '']; })));
+  $('#exCsv').onclick = () => csvDownload('muhra-expenses-' + ym + '.csv', [['التاريخ', 'البند', 'المجموعة', 'المورد', 'المبلغ', 'اتدفع من', 'ثابت', 'ملاحظة']].concat(list.map(e => { const c = ECM[e.category] || ECM.misc; return [e.spent_on, c.n, FIN_GROUPS[c.g], e.vendor || '', +e.amount, e.account_id && S.fin.accts.length ? accName(e.account_id) : PAY_METHODS[e.method] || '', e.recurring ? 'نعم' : '', e.note || '']; })));
   const rec = $('#exRec', v); if (rec) rec.onclick = async () => {
     if (!confirm('هيتضاف ' + notCopied.length + ' مصروف ثابت من الشهر اللي فات لشهر ' + ymName(ym) + ' بنفس المبالغ. تقدر تعدّل أي واحد بعدها.')) return;
     rec.disabled = true;
     const last = +new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate();
-    await finSave(sb.from('hq_fin_expenses').insert(notCopied.map(e => ({ spent_on: ym + '-' + pad(Math.min(last, +String(e.spent_on).slice(8, 10) || 1)), category: e.category, amount: e.amount, vendor: e.vendor, method: e.method, recurring: true, note: e.note, created_by: S.me.id }))), 'اتنسخت المصروفات الثابتة');
+    await finSave(sb.from('hq_fin_expenses').insert(notCopied.map(e => ({ spent_on: ym + '-' + pad(Math.min(last, +String(e.spent_on).slice(8, 10) || 1)), category: e.category, amount: e.amount, vendor: e.vendor, method: e.method, account_id: e.account_id || null, recurring: true, note: e.note, created_by: S.me.id }))), 'اتنسخت المصروفات الثابتة');
   };
 }
 function expList(list) {
   const days = {}; list.forEach(e => (days[e.spent_on] = days[e.spent_on] || []).push(e));
   return Object.keys(days).sort().reverse().map(d => '<div class="exday"><div class="exdh"><span>' + fmtDay(d) + '</span><span class="muted">' + finMoney(sumBy(days[d], 'amount'), false) + '</span></div><div class="card">' +
-    days[d].map(e => { const c = ECM[e.category] || ECM.misc; return '<button class="exrow" data-exp="' + e.id + '"><span class="gdot g-' + c.g + '" aria-hidden="true"></span><span class="grow"><b>' + esc(c.n) + '</b><span class="muted small">' + esc([e.vendor, PAY_METHODS[e.method], e.note].filter(Boolean).join(' · ')) + '</span></span>' + (e.recurring ? '<span class="pill" title="مصروف ثابت كل شهر">' + ic('repeat', 12) + ' ثابت</span>' : '') + '<b class="amt">' + finMoney(e.amount, false) + '</b></button>'; }).join('') +
+    days[d].map(e => { const c = ECM[e.category] || ECM.misc; return '<button class="exrow" data-exp="' + e.id + '"><span class="gdot g-' + c.g + '" aria-hidden="true"></span><span class="grow"><b>' + esc(c.n) + '</b><span class="muted small">' + esc([e.vendor, e.account_id && S.fin.accts.length ? accName(e.account_id) : PAY_METHODS[e.method], e.note].filter(Boolean).join(' · ')) + '</span></span>' + (e.recurring ? '<span class="pill" title="مصروف ثابت كل شهر">' + ic('repeat', 12) + ' ثابت</span>' : '') + '<b class="amt">' + finMoney(e.amount, false) + '</b></button>'; }).join('') +
     '</div></div>').join('');
 }
 function openExpense(id, pre) {
@@ -459,7 +464,8 @@ function openExpense(id, pre) {
     '<label class="lb" for="eAmt">المبلغ (ج.م)</label><input class="inp num big" id="eAmt" inputmode="decimal" dir="ltr" autocomplete="off" value="' + (r.amount ? esc(+r.amount) : '') + '" placeholder="0" required>' +
     '<label class="lb" for="eCat">البند</label><select class="inp" id="eCat">' + catOptions(r.category) + '</select>' +
     '<div class="g2"><div><label class="lb" for="eDate">التاريخ</label><input class="inp" type="date" id="eDate" value="' + esc(r.spent_on) + '" max="' + today() + '"></div>' +
-    '<div><label class="lb" for="eMeth">طريقة الدفع</label><select class="inp" id="eMeth">' + opts(PAY_METHODS, r.method) + '</select></div></div>' +
+    (S.fin.accts.length ? '<div><label class="lb" for="eAcc">اتدفع من</label><select class="inp" id="eAcc">' + accOptions(r.account_id || methodAcc(r.method)) + '</select></div></div>'
+      : '<div><label class="lb" for="eMeth">طريقة الدفع</label><select class="inp" id="eMeth">' + opts(PAY_METHODS, r.method) + '</select></div></div>') +
     '<label class="lb" for="eVen">المورد / الجهة</label><input class="inp" id="eVen" dir="auto" maxlength="120" value="' + esc(r.vendor || '') + '" placeholder="مثلًا: ورشة الحاج سيد، بوسطة، Bosta، ميتا">' +
     '<label class="lb" for="eNote">ملاحظة</label><textarea class="inp" id="eNote" dir="auto" maxlength="500" placeholder="مثلًا: ٤٠ متر كريب لكولكشن الشتا">' + esc(r.note || '') + '</textarea>' +
     '<label class="lb" for="eRcpt">رابط الفاتورة (درايف)</label><input class="inp" id="eRcpt" type="url" dir="ltr" value="' + esc(r.receipt_url || '') + '" placeholder="https://drive.google.com/…">' +
@@ -472,14 +478,16 @@ function openExpense(id, pre) {
     const amount = Math.round(toNum($('#eAmt').value) * 100) / 100, rc = $('#eRcpt').value.trim();
     if (!(amount > 0)) { $('#eErr').textContent = 'اكتب المبلغ'; $('#eErr').classList.remove('hidden'); $('#eAmt').focus(); return null; }
     if (rc && !safeUrl(rc)) { $('#eErr').textContent = 'رابط الفاتورة لازم يبدأ بـ https://'; $('#eErr').classList.remove('hidden'); return null; }
-    return { amount, category: $('#eCat').value, spent_on: $('#eDate').value || today(), method: $('#eMeth').value, vendor: $('#eVen').value.trim() || null, note: $('#eNote').value.trim() || null, receipt_url: rc || null, recurring: $('#eRec').checked };
+    const acc = $('#eAcc') ? accOf($('#eAcc').value) : null;
+    const pay = acc ? { account_id: acc.id, method: ACC_METHOD[acc.type] || 'bank' } : { method: $('#eMeth').value };
+    return { amount, category: $('#eCat').value, spent_on: $('#eDate').value || today(), ...pay, vendor: $('#eVen').value.trim() || null, note: $('#eNote').value.trim() || null, receipt_url: rc || null, recurring: $('#eRec').checked };
   };
   const save = async again => {
     const d = collect(); if (!d) return;
     $$('.sf .btn').forEach(b => b.disabled = true);
     const ok = await finSave(e ? sb.from('hq_fin_expenses').update(d).eq('id', e.id) : sb.from('hq_fin_expenses').insert(Object.assign(d, { created_by: S.me.id })), e ? 'تم الحفظ' : 'اتضاف المصروف');
     if (!ok) { $$('.sf .btn').forEach(b => b.disabled = false); return; }
-    if (again) openExpense(null, { category: d.category, spent_on: d.spent_on, method: d.method }); else closeSheet();
+    if (again) openExpense(null, { category: d.category, spent_on: d.spent_on, method: d.method, account_id: d.account_id }); else closeSheet();
   };
   $('#eSave').onclick = () => save(false);
   const more = $('#eMore'); if (more) more.onclick = () => save(true);
@@ -745,10 +753,12 @@ function openPayDialog(ids) {
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">تأكيد الصرف</b></div><div class="sb">' +
     '<p>هيتسجل صرف <b>' + rows.length + '</b> ' + (rows.length === 1 ? 'مرتب' : 'مرتبات') + ' بإجمالي <b>' + finMoney(tot) + '</b>.</p>' +
     '<div class="g2"><div><label class="lb" for="dDate">تاريخ الصرف</label><input class="inp" type="date" id="dDate" value="' + today() + '"></div>' +
-    '<div><label class="lb" for="dMeth">طريقة الصرف</label><select class="inp" id="dMeth">' + opts(PAY_METHODS, 'instapay') + '</select></div></div>' +
+    (S.fin.accts.length ? '<div><label class="lb" for="dAcc">اتصرف من</label><select class="inp" id="dAcc">' + accOptions('instapay') + '</select></div></div>' + '<div class="muted small">بيتسجل تلقائي في التدفق النقدي بالصافي بعد السلف والخصومات.</div>'
+      : '<div><label class="lb" for="dMeth">طريقة الصرف</label><select class="inp" id="dMeth">' + opts(PAY_METHODS, 'instapay') + '</select></div></div>') +
     '</div><div class="sf"><button class="btn ok" id="dGo">' + ic('check') + ' تأكيد الصرف</button><button class="btn ghost" id="dNo">إلغاء</button></div>');
   $('#x').onclick = closeSheet; $('#dNo').onclick = closeSheet;
-  $('#dGo').onclick = async () => { $('#dGo').disabled = true; if (await finSave(sb.from('hq_fin_payroll').update({ status: 'paid', paid_on: $('#dDate').value || today(), method: $('#dMeth').value, updated_at: new Date().toISOString() }).in('id', ids), 'اتسجل الصرف')) closeSheet(); else $('#dGo').disabled = false; };
+  $('#dGo').onclick = async () => { $('#dGo').disabled = true; if (await finSave(sb.from('hq_fin_payroll').update(Object.assign({ status: 'paid', paid_on: $('#dDate').value || today(), updated_at: new Date().toISOString() }, $('#dAcc') ? (a => ({ account_id: a.id, method: ACC_METHOD[a.type] || 'bank' }))(accOf($('#dAcc').value)) : { method: $('#dMeth').value })).in('id', ids), 'اتسجل الصرف')) closeSheet(); else $('#dGo').disabled = false; };
+  $('#dDate').max = today();
 }
 function openBonus(rows) {
   if (!rows.length) return toast('كل مرتبات الشهر اتصرفت');

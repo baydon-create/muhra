@@ -1412,3 +1412,39 @@ table.slip-t tr.grand th,table.slip-t tr.grand td{font-weight:800;font-size:16px
 .fin-grid>*,.fin-grid2>*{min-width:0}
 @media(max-width:760px){.kpis.k4.fin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fin-bar .mnav{flex:1 1 auto;justify-content:space-between;max-width:320px}
+
+/* ───────── Cash flow ───────── */
+.acc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin:0 0 14px}
+.accw{position:relative;min-width:0}
+.acc{width:100%;height:100%;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:12px 14px;text-align:right;font:inherit;color:var(--ink);border:1px solid var(--line);cursor:pointer;transition:border-color .15s var(--ease),box-shadow .15s var(--ease)}
+.acc:hover{border-color:var(--line-2)}
+.acc.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.acc:focus-visible,.settle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.acc .an{font-weight:700;font-size:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acc .at{font-size:11.5px;color:var(--muted)}
+.acc .ab{font-size:19px;margin-top:4px}
+.acc .ad{font-size:11.5px;color:var(--muted)}
+.acc.tr{background:repeating-linear-gradient(135deg,var(--surface),var(--surface) 10px,var(--surface-2) 10px,var(--surface-2) 20px)}
+.acc.tr .an::after{content:' · في الطريق';font-weight:500;font-size:11.5px;color:var(--warn)}
+.accw:has(.settle) .acc{padding-bottom:44px}
+.settle{position:absolute;inset-inline-start:12px;bottom:10px;min-height:32px;font-size:12px}
+.cfrow .cfi{flex:0 0 28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;background:var(--surface-2);color:var(--ink-2)}
+.cfrow .cfi.in{background:var(--ok-bg);color:var(--ok)}
+.cfrow .cfi.out{background:var(--bad-bg);color:var(--bad)}
+.cfrow .amt.pos .money{color:var(--ok)}
+.cfl{margin-top:14px}
+.cfl .toolbar .inp[type=search]{flex:1 1 220px}
+.cfl .toolbar select{flex:0 1 220px}
+.cfl .chips{margin-bottom:12px}
+.fin-pl .fh.pad{flex-wrap:wrap;gap:8px;margin:0;padding:14px 16px}
+.fin-pl .fh .pill{margin-inline-start:auto}
+.pvc table.pvt th .small{font-weight:400;margin-top:2px;max-width:46ch;line-height:1.5}
+.gwrow{align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.gwrow .gwn{font-weight:600;font-size:13.5px}
+@media(max-width:640px){.acc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.acc .ab{font-size:16px}.pvc table.pvt th .small{display:none}}
+@media print{.acc-grid{grid-template-columns:repeat(4,1fr)}.cfl{display:none}}
+.fin-grid.cf-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start}
+.fin-grid.cf-grid .ftrend{grid-row:auto}
+.pvc table.pvt th[scope=row]{min-width:190px;width:48%}
+@media(max-width:900px){.fin-grid.cf-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.fin-kpis .fkpi .v{font-size:clamp(15px,4.8vw,24px)}}
