@@ -14,6 +14,11 @@
 // to its gateway (hq_fin_settings.gateway_map, else the defaults below). Pending COD sales, failed card attempts and
 // voids move no money and are skipped. Hourly runs read orders changed in the last 3 days; a backfill reads every
 // order changed since start_month.
+// Open (not archived, not cancelled) orders are also summed by money state into hq_fin_settings.cash_pipeline:
+//   in_delivery    fulfilled, money still outstanding  -> with the courier, not collected yet
+//   to_ship        unfulfilled, money outstanding      -> COD orders nobody has shipped yet
+//   paid_unshipped unfulfilled, fully paid             -> customer paid, team hasn't prepared it
+// Archived orders are paid and collected, so they are not in the pipeline.
 //
 // Callers: pg_cron through public.hq_fin_shopify_kick() with the x-sync-secret header (hq_private.fin_shopify_secret),
 // or a signed-in admin from the hub. Uses the same Shopify secrets as shopify-products.
@@ -103,6 +108,39 @@ const TXNS = `query($q: String!, $after: String) {
     }
   }
 }`;
+const OPEN = `query($after: String) {
+  orders(first: 100, after: $after, query: "status:open test:false", sortKey: CREATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      name createdAt cancelledAt sourceName displayFulfillmentStatus paymentGatewayNames
+      totalOutstandingSet { shopMoney { amount } }
+      totalReceivedSet { shopMoney { amount } }
+      currentTotalPriceSet { shopMoney { amount } }
+      fulfillments(first: 1) { createdAt }
+    }
+  }
+}`;
+async function pipeline(start: string) {
+  type B = { n: number; amount: number; orders: { name: string; amount: number; date: string; shipped?: string; channel: string; gateway: string }[] };
+  const mk = (): B => ({ n: 0, amount: 0, orders: [] });
+  const out = { at: new Date().toISOString(), in_delivery: mk(), to_ship: mk(), paid_unshipped: mk() };
+  let after: string | null = null;
+  for (let page = 0; page < 50; page++) {
+    const d = await gql(OPEN, { after });
+    for (const o of d.orders.nodes) {
+      if (o.cancelledAt) continue;
+      const owed = amt(o.totalOutstandingSet), got = amt(o.totalReceivedSet), fulfilled = /FULFILLED/.test(o.displayFulfillmentStatus) && o.displayFulfillmentStatus !== 'UNFULFILLED';
+      const b = owed > 0 ? (fulfilled ? out.in_delivery : out.to_ship) : (!fulfilled && got > 0 ? out.paid_unshipped : null);
+      if (!b) continue;
+      const a = owed > 0 ? owed : got;
+      b.n++; b.amount = r2(b.amount + a);
+      b.orders.push({ name: o.name, amount: r2(a), date: cairoDay(o.createdAt), shipped: o.fulfillments?.[0]?.createdAt ? cairoDay(o.fulfillments[0].createdAt) : undefined, channel: channelOf(o.sourceName), gateway: (o.paymentGatewayNames ?? []).join(', ') });
+    }
+    if (!d.orders.pageInfo.hasNextPage) break;
+    after = d.orders.pageInfo.endCursor;
+  }
+  return out;
+}
 const IN_KINDS = new Set(['SALE', 'CAPTURE']), OUT_KINDS = new Set(['REFUND', 'CHANGE']);
 function defaultAccount(gateway: string) {
   const g = gateway.toLowerCase();
@@ -300,13 +338,14 @@ Deno.serve(async (req) => {
     const { data: accts } = await db.from('hq_fin_accounts').select('id');
     // deno-lint-ignore no-explicit-any
     const cash = await syncCash(db, cashSince, start, (cfg?.gateway_map ?? {}) as Record<string, string>, new Set((accts ?? []).map((a: any) => a.id)), stamp);
+    const pipe = await pipeline(start);
     const seenGw = [...new Set([...(Array.isArray(cfg?.gateways) ? cfg.gateways : []), ...cash.gateways])].sort();
 
     const skipped = out.filter((x) => x.skipped);
     const note = skipped.length && !allOrders
       ? `Shopify only shares the last 60 days of orders with this app. To bring older months in, add the read_all_orders permission to the app.`
       : null;
-    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note, gateways: seenGw,
+    await db.from('hq_fin_settings').update({ shopify_synced_at: stamp, shopify_error: null, shopify_note: note, gateways: seenGw, cash_pipeline: pipe,
       cost_missing: [...missing].map(([title, units]) => ({ title, units })).sort((a, b) => b.units - a.units).slice(0, 50) }).eq('id', 1);
     return json({ months: out, cash, note });
   } catch (e) {
