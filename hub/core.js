@@ -43,6 +43,7 @@ const AR_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأرب
 const ROUTES = [
   { k: 'home', n: 'اليوم', ic: 'home', g: 'work' },
   { k: 'content', n: 'خط الإنتاج', ic: 'board', g: 'work' },
+  { k: 'studio', n: 'استوديو مها', ic: 'lock', g: 'work' },
   { k: 'calendar', n: 'التقويم', ic: 'cal', g: 'work' },
   { k: 'products', n: 'المنتجات', ic: 'bag', g: 'work' },
   { k: 'tasks', n: 'المهام', ic: 'tasks', g: 'work' },
@@ -62,7 +63,8 @@ const ROUTES = [
   { k: 'payroll', n: 'المرتبات', ic: 'payroll', g: 'finance' }
 ];
 const RM = Object.fromEntries(ROUTES.map(r => [r.k, r]));
-const routeShown = r => !!r && (r.g !== 'finance' || isAdmin());   // money screens: admins only (the tables are locked the same way)
+const routeShown = r => !!r && (r.g !== 'finance' || isAdmin()) &&   // money screens: admins only (the tables are locked the same way)
+  (r.k !== 'studio' || !!(S.studio && S.studio.ok));                  // Maha Studio: studio members only (private cards are locked the same way)
 const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل', finance: 'المالية' };
 const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
 
@@ -441,7 +443,7 @@ function badges() {
 const assigneesOf = t => (Array.isArray(t.assigned_to) ? t.assigned_to : [t.assigned_to]).filter(Boolean);
 
 const SUBS = {
-  home: '', content: '٥ خطوات من الفكرة للنشر. كل خطوة بتخلص كلها قبل اللي بعدها', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
+  home: '', content: '٥ خطوات من الفكرة للنشر. كل خطوة بتخلص كلها قبل اللي بعدها', studio: 'محتوى صاحبة البراند من غير وش: الكروت الخاصة بأعضاء الاستوديو بس', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
   briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
   tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء',
@@ -631,7 +633,7 @@ function renderAll() {
   if (S.openTaskId && typeof refreshTaskLive === 'function') refreshTaskLive();
 }
 function fabFor() {
-  if (['home', 'content', 'calendar', 'ideas', 'products'].includes(S.route)) return 'content';
+  if (['home', 'content', 'studio', 'calendar', 'ideas', 'products'].includes(S.route)) return 'content';
   if (S.route === 'tasks' && isAdmin()) return 'task';
   if (S.route === 'briefs' && canBrief()) return 'brief';
   if ((S.route === 'expenses' || S.route === 'finance') && isAdmin()) return 'expense';
@@ -641,7 +643,7 @@ function fabFor() {
 }
 function fabAction() {
   const f = fabFor();
-  if (f === 'content') newItem();
+  if (f === 'content') newItem(S.route === 'studio' ? { private: true } : {});
   else if (f === 'task') newTask();
   else if (f === 'brief') newBrief();
   else if (f === 'expense') openExpense();
@@ -716,7 +718,7 @@ async function boot2() {
     S._listeners = true;
     window.addEventListener('hashchange', applyHash);
     window.addEventListener('message', onModuleMessage);
-    let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!isDrawerMode()) toggleDrawer(false); if (['content'].includes(S.route)) renderAll(); }, 250); });
+    let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!isDrawerMode()) toggleDrawer(false); if (['content', 'studio'].includes(S.route)) renderAll(); }, 250); });
   }
   if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/home');
   applyHash();

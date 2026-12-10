@@ -187,7 +187,7 @@ function viewPipeline(v) {
   const pf = $('#periodF'); if (pf) pf.onchange = e => { f.period = +e.target.value; f.limit = 50; renderAll(); };
   const mr = $('#moreRows'); if (mr) mr.onclick = () => { f.limit += 50; renderAll(); };
   $('#typeF').onchange = e => { f.type = e.target.value; f.limit = 50; renderAll(); };
-  const pv = $('#privF'); if (pv) pv.onchange = e => { f.priv = e.target.value; f.limit = 50; renderAll(); };
+  const pv = $('#privF'); if (pv) pv.onchange = e => { f.priv = e.target.value; f.limit = 50; if (S.route === 'studio' && f.priv !== 'private') go('content'); else renderAll(); };
   const fg = $('#fGuide'); if (fg) fg.onclick = () => openFacelessGuide();
   const sm = $('#stuMem'); if (sm) sm.onclick = () => studioMembers();
 }
@@ -741,3 +741,5 @@ function facelessGuideHtml() {
 }
 
 VIEWS.content = viewPipeline;
+/* Maha Studio: the same pipeline, showing only the private (faceless) cards. */
+VIEWS.studio = v => { const was = S.board.priv; S.board.priv = 'private'; try { viewPipeline(v); } finally { S.board.priv = was; } };

@@ -71,7 +71,7 @@ function applyPreviewToItems(row) {
 function refreshPreviews() {
   debounce('prev', () => {
     if (S.openId && typeof refreshSheetLive === 'function') refreshSheetLive();
-    else if (S.route === 'content' || S.route === 'home' || S.route === 'ideas') renderAll();
+    else if (S.route === 'content' || S.route === 'studio' || S.route === 'home' || S.route === 'ideas') renderAll();
   }, 250);
 }
 
