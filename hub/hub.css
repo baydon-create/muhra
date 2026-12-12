@@ -1523,3 +1523,8 @@ table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
 }
 /* Long grids: the browser skips drawing cards that are off screen until you scroll to them */
 .pgrid>.pcard,.rgrid>.adcard{content-visibility:auto;contain-intrinsic-block-size:auto 260px}
+
+/* Task cards: status, date, counts and assignee avatars on one line (avatars at the end) */
+.tcard .meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.tcard .meta .grow{flex:1 1 0;min-width:0}
+.tcard .meta .avs{flex:none;padding-inline-start:5px}
