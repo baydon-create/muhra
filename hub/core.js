@@ -698,7 +698,14 @@ function subscribe() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'hq_products' }, () => debounce('pr', async () => { if (S._prodSyncing) return; await loadProducts(); renderAll(); }, 2500))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => debounce('p', async () => { await loadTeam(); renderAll(); }, 800))
     .subscribe();
-  document.addEventListener('visibilitychange', async () => { if (!document.hidden && S.me) { await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat()]); renderAll(); } });
+  /* Coming back to the app: reload only if it was away long enough to have missed live updates.
+     Phones fire this on every app switch, and a full reload each time made the hub feel slow. */
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (!S.me || (hiddenAt && Date.now() - hiddenAt < 20000)) return;
+    await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat()]); renderAll();
+  });
 }
 
 /* ───────── BOOT ───────── */
@@ -712,14 +719,19 @@ sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && S.me) { S.me = null
 async function boot2() {
   renderShell();
   $('#view').innerHTML = '<div class="kpis k4" aria-busy="true" aria-label="جاري التحميل">' + '<div class="card skel-card"><span class="skel" style="width:40%"></span><span class="skel" style="width:70%;height:20px"></span></div>'.repeat(4) + '</div>';
-  await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadAds(), loadProducts(), loadStudioAccess()]);
+  /* The screens open as soon as content, tasks, briefs and chat are in. Products and ads are
+     the heaviest downloads, so they load right after and the page refreshes when they arrive. */
+  await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat(), loadStudioAccess()]);
   subscribe();
   if (!S._listeners) {
     S._listeners = true;
     window.addEventListener('hashchange', applyHash);
     window.addEventListener('message', onModuleMessage);
-    let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!isDrawerMode()) toggleDrawer(false); if (['content', 'studio'].includes(S.route)) renderAll(); }, 250); });
+    /* Only a change of width needs a redraw. Phones also fire resize when the address bar hides or the
+       keyboard opens (height only), which used to redraw the board mid-scroll and drop the typing focus. */
+    let rz, lastW = window.innerWidth; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; if (!isDrawerMode()) toggleDrawer(false); if (['content', 'studio'].includes(S.route)) renderAll(); }, 250); });
   }
   if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/home');
   applyHash();
+  Promise.all([loadAds(), loadProducts()]).then(() => renderAll(), e => { console.error(e); renderAll(); });
 }

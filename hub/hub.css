@@ -1468,3 +1468,58 @@ table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
 .exday.pend .card{border-style:dashed;background:transparent}
 .pendrow{opacity:.8}
 .pendrow .amt{color:var(--muted,#64748b);font-weight:600}
+
+/* ═════════════════════════ TASK STATUS COLOURS ═════════════════════════
+   Not started = red, in progress = yellow, in review = blue, done = green.
+   Used by the status tag, the coloured edge on task cards, the filter chips and the status picker. */
+:root{--yel:#8A6500;--yel-bg:#FFF4C7;--yel-edge:#E2B200}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--yel:#F4CF57;--yel-bg:#2E2810;--yel-edge:#E2B93B}}
+:root[data-theme="dark"]{--yel:#F4CF57;--yel-bg:#2E2810;--yel-edge:#E2B93B}
+.st-todo{--tst:var(--bad);--tst-bg:var(--bad-bg);--tst-ink:var(--bad)}
+.st-prog{--tst:var(--yel-edge);--tst-bg:var(--yel-bg);--tst-ink:var(--yel)}
+.st-review{--tst:var(--info);--tst-bg:var(--info-bg);--tst-ink:var(--info)}
+.st-done{--tst:var(--ok);--tst-bg:var(--ok-bg);--tst-ink:var(--ok)}
+.pill.st-todo,.pill.st-prog,.pill.st-review,.pill.st-done{background:var(--tst-bg);color:var(--tst-ink);font-weight:600}
+.pill.st-todo::before,.pill.st-prog::before,.pill.st-review::before,.pill.st-done::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--tst);flex:none}
+.tcard.st-todo,.tcard.st-prog,.tcard.st-review,.tcard.st-done{position:relative}
+.tcard.st-todo::before,.tcard.st-prog::before,.tcard.st-review::before,.tcard.st-done::before{content:"";position:absolute;top:10px;bottom:10px;inset-inline-start:-1px;width:4px;border-start-end-radius:4px;border-end-end-radius:4px;background:var(--tst)}
+.tcard.st-done{background:linear-gradient(0deg,color-mix(in srgb,var(--ok-bg) 45%,transparent),color-mix(in srgb,var(--ok-bg) 45%,transparent)),var(--surface)}
+.tcard.st-done .t{color:var(--ink-2)}
+.chip .sdot{width:8px;height:8px;border-radius:50%;background:var(--tst);flex:none}
+.chip.on .sdot{box-shadow:0 0 0 2px var(--on-brand)}
+.stepper button.st-todo.cur,.stepper button.st-prog.cur,.stepper button.st-review.cur,.stepper button.st-done.cur{background:var(--tst-bg);color:var(--tst-ink);border-color:var(--tst);font-weight:700}
+.stepper button.st-todo:not(.cur)::before,.stepper button.st-prog:not(.cur)::before,.stepper button.st-review:not(.cur)::before,.stepper button.st-done:not(.cur)::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--tst);margin-inline-end:6px;vertical-align:middle}
+
+/* ═════════════════════════ MOBILE FIXES ═════════════════════════ */
+/* Phones: text fields at 16px so iPhone stops zooming the page in when a field is tapped */
+@media (hover:none) and (pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select{font-size:16px!important}
+}
+/* Phones: 100vh includes the space under the browser's address bar, which pushed the chat box,
+   embedded tools and the bottom of sheets off screen. dvh is the height you can actually see. */
+@supports (height:100dvh){
+  #app,.shell{min-height:100dvh}
+  .login{min-height:100dvh}
+  .sheet{max-height:94dvh}
+  #frames{height:calc(100dvh - var(--top-h) - var(--nav-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  .chat{height:calc(100dvh - var(--top-h) - var(--nav-h) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  @media(min-width:900px){.sheet{max-height:90dvh}}
+  @media(min-width:1000px){
+    .side{height:100dvh}
+    #frames{height:calc(100dvh - 72px)}
+    .chat{height:calc(100dvh - 72px - 48px)}
+  }
+}
+/* Touch screens: no "lifted" hover state that sticks after a tap */
+@media (hover:none){
+  .ccard:hover,.tcard:hover,.adcard:hover,.bmini:hover,a.card:hover,.pcard:hover,.lcard:hover{transform:none}
+}
+
+/* ═════════════════════════ SPEED ═════════════════════════ */
+/* Phones and tablets: the frosted-glass blur on the top bar and bottom tabs is redrawn on every
+   scroll frame, which makes scrolling stutter on most phones. Use a solid bar there instead. */
+@media (max-width:999px){
+  header.top,nav.bottom{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--page)}
+}
+/* Long grids: the browser skips drawing cards that are off screen until you scroll to them */
+.pgrid>.pcard,.rgrid>.adcard{content-visibility:auto;contain-intrinsic-block-size:auto 260px}
