@@ -3,7 +3,7 @@
 
 const STAT = ['To Do', 'In Progress', 'Review', 'Done'];
 const STAT_AR = { 'To Do': 'لسه', 'In Progress': 'شغال', 'Review': 'مراجعة', 'Done': 'خلص' };
-const STAT_CLS = { 'To Do': '', 'In Progress': 'info', 'Review': 'soon', 'Done': 'okp' };
+const STAT_CLS = { 'To Do': 'st-todo', 'In Progress': 'st-prog', 'Review': 'st-review', 'Done': 'st-done' };  // colour per status, see TASK STATUS COLOURS in hub.css
 const PRIO = ['Low', 'Medium', 'High', 'Urgent'];
 const PRIO_AR = { Low: 'منخفضة', Medium: 'متوسطة', High: 'عالية', Urgent: 'عاجلة' };
 const PRIO_CLS = { Low: 'okp', Medium: '', High: 'soon', Urgent: 'late' };
@@ -44,7 +44,7 @@ function taskCard(t, opts = {}) {
     (t.links || []).length && ic('link') + t.links.length,
     ((t.instructions && t.instructions.voices) || []).length && ic('mic') + t.instructions.voices.length
   ].filter(Boolean);
-  return '<div class="card tcard' + (t.pinned ? ' pinned' : '') + '" data-task="' + t.id + '">' +
+  return '<div class="card tcard ' + (STAT_CLS[t.status] || '') + (t.pinned ? ' pinned' : '') + '" data-task="' + t.id + '">' +
     '<div class="row" style="align-items:flex-start"><div class="grow">' + (t.pinned ? '<div class="pin">مثبتة</div>' : '') +
     '<div class="t" dir="auto">' + esc(t.title) + '</div>' +
     (!opts.compact && t.description ? '<div class="muted small clamp2" dir="auto">' + esc(t.description) + '</div>' : '') + '</div>' +
@@ -73,7 +73,7 @@ function viewTasks(v) {
     (!f.quick || (f.quick === 'urgent' ? t.priority === 'Urgent' && t.status !== 'Done' : f.quick === 'late' ? isOD(t) : f.quick === 'done' ? t.status === 'Done' : true)));
   list = list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (a.status === 'Done') - (b.status === 'Done') || String(a.deadline || '9999').localeCompare(String(b.deadline || '9999')));
   v.innerHTML = '<h1 class="ptitle">المهام</h1><div class="kpis k4">' + k.map(([key, l, n]) => '<button class="card kpi kbtn' + ((key === 'mine' && f.mine) || f.quick === key ? ' on' : '') + '" data-q="' + key + '"><div class="v' + (key === 'late' && n ? ' bad' : '') + '">' + n + '</div><div class="l">' + l + '</div></button>').join('') + '</div>' +
-    '<div class="chips" style="margin-top:12px">' + ['All', ...STAT].map(s => '<button class="chip' + (f.status === s ? ' on' : '') + '" data-st="' + s + '">' + (s === 'All' ? 'الكل' : statusAr(s)) + ' <span class="c">' + (s === 'All' ? S.tasks.length : S.tasks.filter(t => t.status === s).length) + '</span></button>').join('') + '</div>' +
+    '<div class="chips" style="margin-top:12px">' + ['All', ...STAT].map(s => '<button class="chip' + (f.status === s ? ' on' : '') + (STAT_CLS[s] ? ' ' + STAT_CLS[s] : '') + '" data-st="' + s + '">' + (STAT_CLS[s] ? '<i class="sdot"></i>' : '') + (s === 'All' ? 'الكل' : statusAr(s)) + ' <span class="c">' + (s === 'All' ? S.tasks.length : S.tasks.filter(t => t.status === s).length) + '</span></button>').join('') + '</div>' +
     '<div class="toolbar"><select class="mini" id="tMember"><option value="All">كل الفريق</option>' + S.team.map(m => '<option value="' + esc(m.id) + '"' + (f.member === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select>' +
     (isAdmin() ? '<button class="btn sm pri" id="tNew">+ مهمة جديدة</button>' : '') + '<span class="muted small" style="margin-inline-start:auto">' + list.length + ' مهمة</span></div>' +
     (list.length ? '<div class="list">' + list.map(t => taskCard(t)).join('') + '</div>' : '<div class="empty">مفيش مهام هنا</div>');
@@ -170,7 +170,7 @@ function renderTaskSheet(t) {
       (t.description ? '<div class="desc" dir="auto">' + richText(t.description) + '</div>' : '') +
       productsBlock(t.product_ids, 'task:' + t.id) +
       '<div class="sectitle">المسؤولين</div><div class="row wrap">' + asg.map(id => '<span class="person">' + av(id, false, true) + esc(nameOf(id)) + '</span>').join('') + '</div>' +
-      '<div class="sectitle">الحالة</div><div class="stepper">' + STAT.map(s => '<button data-status="' + s + '" class="' + (t.status === s ? 'cur' : '') + '"' + (canStatus ? '' : ' disabled') + '>' + statusAr(s) + '</button>').join('') + '</div>' +
+      '<div class="sectitle">الحالة</div><div class="stepper">' + STAT.map(s => '<button data-status="' + s + '" class="' + STAT_CLS[s] + (t.status === s ? ' cur' : '') + '"' + (canStatus ? '' : ' disabled') + '>' + statusAr(s) + '</button>').join('') + '</div>' +
       ((t.signed_by || []).length ? '<div class="sectitle">وقّع عليها</div><div class="row wrap">' + t.signed_by.map(id => '<span class="person">' + av(id, false, true) + esc(firstName(id)) + ' ' + ic('check') + '</span>').join('') + '</div>' : '') +
       (canSign ? '<button class="btn ok" id="tSign" style="margin-top:10px;width:100%">توقيع واعتماد المهمة</button>' : '') +
       (signed ? '<div class="alert ok">إنت وقّعت على المهمة دي</div>' : '') +
