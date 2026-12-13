@@ -261,13 +261,36 @@ function recStop(folder) {
 
 /* ───────── DATA ───────── */
 async function loadTeam() {
-  const [{ data: t, error }, { data: p }] = await Promise.all([
-    sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve').eq('active', true).order('created_at'),
-    sb.from('profiles').select('user_id,photo_url')
-  ]);
+  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve').eq('active', true).order('created_at');
   if (error) throw error;
   S.team = t || []; S.teamMap = Object.fromEntries(S.team.map(m => [m.id, m]));
-  S.photos = Object.fromEntries((p || []).filter(x => x.photo_url).map(x => [x.user_id, x.photo_url]));
+  loadPhotos();   // never waited on: the app opens without the photos and shows them when they arrive
+}
+/* Profile photos. Some old ones were saved as whole images inside the table (several MB), and waiting
+   for them kept the hub on the loading screen. They load in the background now, and an admin's
+   browser shrinks any such photo once and moves it to storage like new uploads. */
+async function loadPhotos() {
+  const { data: p, error } = await sb.from('profiles').select('user_id,photo_url');
+  if (error || !p) return;
+  S.photos = Object.fromEntries(p.filter(x => x.photo_url).map(x => [x.user_id, x.photo_url]));
+  if (S.me && $('#meBtn')) { $('#meBtn').innerHTML = av(S.me.id); renderAll(); }
+  if (S._photoFix || !S.me) return;
+  const big = p.filter(x => /^data:/.test(x.photo_url || '') && (isAdmin() || x.user_id === S.me.id));
+  if (!big.length) return;
+  S._photoFix = true;
+  for (const x of big) { try { await shrinkStoredPhoto(x.user_id, x.photo_url); } catch (e) { console.warn('photo fix', x.user_id, e); } }
+}
+async function shrinkStoredPhoto(memberId, dataUrl) {
+  const img = new Image(); img.src = dataUrl; await img.decode();
+  const k = Math.min(1, 256 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)); if (!blob) return;
+  const path = 'profiles/' + memberId + '/' + Date.now() + '.jpg';
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' }); if (error) throw error;
+  const url = sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  const { error: e2 } = await sb.from('profiles').upsert({ user_id: memberId, photo_url: url, updated_at: new Date().toISOString() }); if (e2) throw e2;
+  S.photos[memberId] = url;
 }
 async function loadItems() {
   const { data, error } = await sb.from('hq_content').select('*').neq('stage', 'archived').order('created_at', { ascending: false }).limit(1000);
