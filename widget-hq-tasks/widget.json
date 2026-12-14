@@ -1,0 +1,41 @@
+{
+ "skill": "933f79a6.f541bf38",
+ "harness": "1.1",
+ "name": "HQ Tasks",
+ "prompt": "A widget for muhra HQ about tasks, for my iPhone home screen. Reads the open tasks of the HQ tasks table through the Supabase connector, with Done on each.",
+ "look": {
+  "level": 2,
+  "style": "Hang tag count",
+  "idea": "How many team tasks are open, which are late",
+  "hero": "Open task count on a hang tag",
+  "archetype": "color-coded list",
+  "palette": "emerald ground, white ink, lime accent",
+  "type": "default, rows 13 over 13"
+ },
+ "hosts": [
+  "baydon-create.github.io"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": {
+  "name": "Supabase",
+  "tools": [
+   "execute_sql"
+  ],
+  "reads": [
+   "execute_sql"
+  ]
+ },
+ "updates": [
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 60
+  }
+ ]
+}
