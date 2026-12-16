@@ -48,6 +48,11 @@ Deno.serve(async (req) => {
       const { count } = await q;
       return count || 0;
     };
+    // Activity log: this function writes with the server key, so name the admin who did it.
+    const log = async (act: string, id: string, label: string | null, data: Record<string, unknown> | null = null) => {
+      const { error } = await admin.from('hq_audit').insert({ actor: me.id, actor_uid: user.id, tbl: 'team_members', row_key: { id }, label, action: act, data });
+      if (error) console.error('audit', error.message);
+    };
 
     if (action === 'create') {
       const username = String(body.username || '').toLowerCase().trim();
@@ -66,6 +71,7 @@ Deno.serve(async (req) => {
       const color = /^#[0-9a-fA-F]{6}$/.test(body.color || '') ? body.color : COLORS[Math.floor(Math.random() * COLORS.length)];
       const { error: ie } = await admin.from('team_members').insert({ id: username, name, title: title || null, role, color, initials: initials(name), user_id: cu.user.id, active: true, can_approve: body.can_approve === true });
       if (ie) { await admin.auth.admin.deleteUser(cu.user.id); return json({ error: 'save_failed' }, 500); }
+      await log('member_create', username, name, { role, can_approve: body.can_approve === true });
       return json({ ok: true, id: username });
     }
 
@@ -87,7 +93,9 @@ Deno.serve(async (req) => {
         patch.can_approve = ca;
       }
       const { error } = await admin.from('team_members').update(patch).eq('id', m.id);
-      return error ? json({ error: 'save_failed' }, 500) : json({ ok: true });
+      if (error) return json({ error: 'save_failed' }, 500);
+      await log('member_update', m.id, m.name, patch);
+      return json({ ok: true });
     }
 
     if (action === 'reset_password') {
@@ -99,6 +107,7 @@ Deno.serve(async (req) => {
       const meta = { ...(au?.user?.user_metadata || {}), must_change_password: m.user_id !== user.id };
       const { error } = await admin.auth.admin.updateUserById(m.user_id, { password, user_metadata: meta });
       if (error) return json({ error: 'reset_failed' }, 500);
+      await log('member_password_reset', m.id, m.name);
       return json({ ok: true });
     }
 
@@ -135,6 +144,7 @@ Deno.serve(async (req) => {
       }
       // 4) Web push: forget their browser subscriptions (Telegram/ntfy links stay, but get nothing while suspended).
       await admin.from('push_tokens').delete().eq('user_id', m.id);
+      await log('member_suspend', m.id, m.name, { transfer_to: to, moved });
       return json({ ok: true, moved });
     }
 
@@ -146,7 +156,9 @@ Deno.serve(async (req) => {
         if (be) return json({ error: 'reactivate_failed' }, 500);
       }
       const { error } = await admin.from('team_members').update({ active: true, suspended_at: null, suspended_by: null }).eq('id', m.id);
-      return error ? json({ error: 'save_failed' }, 500) : json({ ok: true });
+      if (error) return json({ error: 'save_failed' }, 500);
+      await log('member_reactivate', m.id, m.name);
+      return json({ ok: true });
     }
 
     if (action === 'delete') {
@@ -167,6 +179,7 @@ Deno.serve(async (req) => {
         // loses all team access because its team_members row is gone.
         if (au?.user?.email?.endsWith('@' + DOMAIN)) await admin.auth.admin.deleteUser(m.user_id);
       }
+      await log('member_delete', m.id, m.name, { transfer_to: to, moved });
       return json({ ok: true, moved });
     }
 

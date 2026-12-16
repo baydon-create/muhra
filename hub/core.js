@@ -57,13 +57,14 @@ const ROUTES = [
   { k: 'tools', n: 'ضغط الملفات', ic: 'tools', g: 'ops' },
   { k: 'stats', n: 'الأداء', ic: 'stats', g: 'ops' },
   { k: 'team', n: 'الفريق', ic: 'team', g: 'ops' },
+  { k: 'audit', n: 'السجل والسلة', ic: 'trash', g: 'ops' },
   { k: 'finance', n: 'الأرباح والخسائر', ic: 'pl', g: 'finance' },
   { k: 'cashflow', n: 'التدفق النقدي', ic: 'cash', g: 'finance' },
   { k: 'expenses', n: 'المصروفات', ic: 'wallet', g: 'finance' },
   { k: 'payroll', n: 'المرتبات', ic: 'payroll', g: 'finance' }
 ];
 const RM = Object.fromEntries(ROUTES.map(r => [r.k, r]));
-const routeShown = r => !!r && (r.g !== 'finance' || isAdmin()) &&   // money screens: admins only (the tables are locked the same way)
+const routeShown = r => !!r && ((r.g !== 'finance' && r.k !== 'audit') || isAdmin()) &&   // money screens, log & trash: admins only (the tables are locked the same way)
   (r.k !== 'studio' || !!(S.studio && S.studio.ok));                  // Maha Studio: studio members only (private cards are locked the same way)
 const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل', finance: 'المالية' };
 const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
@@ -472,7 +473,7 @@ const SUBS = {
   home: '', content: '٥ خطوات من الفكرة للنشر. كل خطوة بتخلص كلها قبل اللي بعدها', studio: 'محتوى صاحبة البراند من غير وش: الكروت الخاصة بأعضاء الاستوديو بس', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
   briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
-  tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', team: 'الحساب، الإشعارات، والأعضاء',
+  tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', audit: 'مين عمل إيه، والمحذوفات آخر 30 يوم', team: 'الحساب، الإشعارات، والأعضاء',
   finance: 'قائمة الدخل الشهرية: المبيعات، تكلفة البضاعة، المصروفات وصافي الربح', expenses: 'كل مصروفات البراند بالتصنيف والميزانية', cashflow: 'كل جنيه داخل وخارج: الحسابات، التحصيل، المصروفات والتحويلات', payroll: 'مرتبات الفريق، العمولات، السلف والخصومات'
 };
 const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد', cashmove: 'حركة فلوس' };

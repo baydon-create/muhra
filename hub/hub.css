@@ -1528,3 +1528,7 @@ table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
 .tcard .meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
 .tcard .meta .grow{flex:1 1 0;min-width:0}
 .tcard .meta .avs{flex:none;padding-inline-start:5px}
+
+/* Activity log & trash (admins) */
+.pill.aubad { background: var(--bad); color: #fff; }
+.au-col { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
