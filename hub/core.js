@@ -70,7 +70,7 @@ const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
 
 /* ───────── STATE ───────── */
 const S = {
-  me: null, team: [], teamMap: {}, photos: {},
+  me: null, team: [], suspended: [], teamMap: {}, photos: {},
   route: 'home', routeArg: null,
   items: [], board: { stage: 'idea', mine: false, type: '', view: lsGet('hq.boardView', 'board'), lstage: 'active', period: 30, sort: 'date', dir: 1, limit: 50 },
   calStart: null, research: { days: 14, format: '', kind: 'competitor', rows: null, loading: false },
@@ -261,9 +261,12 @@ function recStop(folder) {
 
 /* ───────── DATA ───────── */
 async function loadTeam() {
-  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve').eq('active', true).order('created_at');
+  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve,active,suspended_at').order('created_at');
   if (error) throw error;
-  S.team = t || []; S.teamMap = Object.fromEntries(S.team.map(m => [m.id, m]));
+  // S.team: active members (pickers, mentions, notifications). S.suspended: suspended members, still in
+  // S.teamMap so their past work keeps their name and photo.
+  S.team = (t || []).filter(m => m.active); S.suspended = (t || []).filter(m => !m.active);
+  S.teamMap = Object.fromEntries((t || []).map(m => [m.id, m]));
   loadPhotos();   // never waited on: the app opens without the photos and shows them when they arrive
 }
 /* Profile photos. Some old ones were saved as whole images inside the table (several MB), and waiting
@@ -301,7 +304,7 @@ async function logAct(item_id, action, from_stage, to_stage, note) {
   await sb.from('hq_activity').insert({ item_id, actor: S.me.id, action, from_stage: from_stage || null, to_stage: to_stage || null, note: note || null });
 }
 async function push(ids, title, body) {
-  ids = [...new Set((ids || []).filter(id => id && id !== S.me.id && S.teamMap[id]))];
+  ids = [...new Set((ids || []).filter(id => id && id !== S.me.id && S.teamMap[id] && S.teamMap[id].active))];
   if (!ids.length) return;
   const { error } = await sb.functions.invoke('send-push', { body: { external_ids: ids, title, body, url: location.origin + location.pathname + (location.hash || '') } });
   if (error) console.warn('push failed', error);
@@ -335,7 +338,7 @@ function renderLogin(err) {
     $('#lb').disabled = true; $('#lb').textContent = '...';
     const email = u.includes('@') ? u : u + '@' + LOGIN_DOMAIN;
     const { error } = await sb.auth.signInWithPassword({ email, password: pw });
-    if (error) return renderLogin(/rate|many/i.test(error.message) ? 'محاولات كثيرة، استنى دقيقة وجرب تاني' : 'اسم المستخدم أو كلمة المرور غير صحيحة');
+    if (error) return renderLogin(/banned/i.test(error.message) || error.code === 'user_banned' ? 'الحساب ده موقوف. كلم المدير لو محتاج ترجعه.' : /rate|many/i.test(error.message) ? 'محاولات كثيرة، استنى دقيقة وجرب تاني' : 'اسم المستخدم أو كلمة المرور غير صحيحة');
     afterSignIn();
   };
 }
@@ -367,7 +370,7 @@ async function afterSignIn() {
   if (!session) return renderLogin();
   try { await loadTeam(); } catch (e) { return renderLogin('تعذر الاتصال، حاول تاني'); }
   const me = S.team.find(m => m.user_id === session.user.id);
-  if (!me) { await sb.auth.signOut(); localStorage.removeItem(UID_KEY); return renderLogin('الحساب ده مش عضو في الفريق'); }
+  if (!me) { await sb.auth.signOut().catch(() => {}); localStorage.removeItem(UID_KEY); return renderLogin(S.suspended.some(m => m.user_id === session.user.id) ? 'الحساب ده موقوف. كلم المدير لو محتاج ترجعه.' : 'الحساب ده مش عضو في الفريق'); }
   if (session.user.user_metadata && session.user.user_metadata.must_change_password) return renderChangePassword(true);
   S.me = me; lsS(UID_KEY, me.id);
   if (window.registerUserWithOneSignal) setTimeout(() => window.registerUserWithOneSignal(me.id), 1500);
@@ -726,10 +729,24 @@ function subscribe() {
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (S.me) checkStillMember();
     if (!S.me || (hiddenAt && Date.now() - hiddenAt < 20000)) return;
     await Promise.all([loadItems(), loadTasks(), loadBriefs(), loadChat()]); renderAll();
   });
 }
+
+/* A member suspended while signed in is put out within a couple of minutes (or as soon as they come
+   back to the app). The server already refuses them everything; this just stops the app pretending. */
+async function checkStillMember() {
+  if (!S.me) return;
+  const { data, error } = await sb.rpc('hq_me');
+  if (error && !/JWT|auth|401/i.test(error.message || '')) return; // offline or a hiccup: try again later
+  if (data === S.me.id) return;
+  S.me = null; localStorage.removeItem(UID_KEY);
+  await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  renderLogin('الحساب ده موقوف أو اتشال من الفريق. كلم المدير لو ده غلط.');
+}
+setInterval(() => { if (S.me && !document.hidden) checkStillMember(); }, 120000);
 
 /* ───────── BOOT ───────── */
 async function boot() {

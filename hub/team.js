@@ -5,7 +5,7 @@ const TEAM_ERRORS = {
   bad_username: 'اسم المستخدم: حروف إنجليزي صغيرة وأرقام فقط (3–20)، ويبدأ بحرف',
   name_required: 'اكتب الاسم', weak_password: 'كلمة المرور 8 حروف على الأقل', username_taken: 'اسم المستخدم مستخدم قبل كده',
   last_admin: 'لازم يفضل مدير واحد على الأقل', last_approver: 'لازم يفضل شخص واحد على الأقل يقدر يوافق',
-  cannot_delete_self: 'مينفعش تحذف حسابك', admins_only: 'الصلاحية دي للمديرين فقط', not_signed_in: 'انتهت الجلسة، سجل الدخول تاني'
+  cannot_delete_self: 'مينفعش تحذف حسابك', cannot_suspend_self: 'مينفعش توقف حسابك', suspend_failed: 'تعذر إيقاف الحساب، حاول تاني', reactivate_failed: 'تعذر تفعيل الحساب، حاول تاني', transfer_failed: 'تعذر نقل الشغل المفتوح، محصلش أي تغيير', admins_only: 'الصلاحية دي للمديرين فقط', not_signed_in: 'انتهت الجلسة، سجل الدخول تاني'
 };
 async function teamAdmin(body) {
   const { data, error } = await sb.functions.invoke('team-admin', { body });
@@ -46,6 +46,11 @@ function viewTeam(v) {
     '<div class="muted small"><span dir="ltr">' + esc(m.id) + '</span>' + (m.title ? ' · ' + esc(m.title) : '') + '</div>' +
     '<div class="row wrap" style="gap:4px;margin-top:3px">' + (m.role === 'admin' ? '<span class="pill">مدير</span>' : '<span class="pill" style="opacity:.7">عضو</span>') + (m.can_approve ? '<span class="pill okp">يوافق على المحتوى</span>' : '') + pushPill(m.id) + '</div></div>' +
     (admin ? '<button class="btn sm" data-edit="' + esc(m.id) + '">تعديل</button>' : '') + '</div>';
+  const srow = m => '<div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line);opacity:.75">' + av(m.id, true) +
+    '<div class="grow"><div style="font-weight:700">' + esc(m.name) + '</div>' +
+    '<div class="muted small"><span dir="ltr">' + esc(m.id) + '</span>' + (m.title ? ' · ' + esc(m.title) : '') + '</div>' +
+    '<div class="row wrap" style="gap:4px;margin-top:3px"><span class="pill" style="background:var(--bad);color:#fff">موقوف</span>' + (m.suspended_at ? '<span class="muted small">من ' + esc(new Date(m.suspended_at).toLocaleDateString('ar-EG')) + '</span>' : '') + '</div></div>' +
+    '<button class="btn sm" data-edit="' + esc(m.id) + '">إدارة</button></div>';
   v.innerHTML = '<h1 class="ptitle">الفريق والحساب</h1>' + note +
     '<div class="sectitle">حسابي</div><div class="card pad"><div class="row">' + av(S.me.id, true) + '<div class="grow"><b>' + esc(S.me.name) + '</b><div class="muted small" dir="ltr" style="text-align:right">' + esc(S.me.id) + '</div></div></div>' +
     '<div class="row wrap" style="margin-top:12px"><button class="btn sm" id="myPhoto">تغيير الصورة</button><button class="btn sm" id="myPw">تغيير كلمة المرور</button><button class="btn sm bad" id="myOut">خروج</button></div></div>' +
@@ -53,6 +58,7 @@ function viewTeam(v) {
     '<div class="sectitle">الإشعارات</div>' + pushBanner(true) +
     '<details class="muted small" style="margin:6px 2px 0"><summary>إشعارات المتصفح (اختياري)</summary><div style="margin-top:8px">' + webPushBanner(true) + '</div></details>' +
     '<div class="sectitle">الأعضاء <span class="muted small">(' + S.team.length + ')</span></div><div class="card">' + S.team.map(row).join('') + '</div>' +
+    (admin && S.suspended.length ? '<div class="sectitle">أعضاء موقوفين <span class="muted small">(' + S.suspended.length + ')</span></div><div class="muted small" style="margin:-4px 2px 6px">مش بيقدروا يدخلوا ولا يوصلهم إشعارات. شغلهم القديم محفوظ وظاهر بأسمائهم.</div><div class="card">' + S.suspended.map(srow).join('') + '</div>' : '') +
     (admin ? '<button class="btn pri" id="addM" style="width:100%;margin-top:14px">+ إضافة عضو جديد</button>' + announceBlock() : '<div class="muted small" style="margin-top:10px">إضافة وحذف الأعضاء للمديرين فقط.</div>');
   bindCopy(v);
   $('#myPw').onclick = () => renderChangePassword(false);
@@ -105,6 +111,7 @@ function pickPhoto(memberId) {
 function editMember(id) {
   const m = id ? S.teamMap[id] : null, root = $('#sheetRoot');
   const others = S.team.filter(x => x.id !== id);
+  const off = !!(m && !m.active);
   const pw = genPassword();
   root.innerHTML = '<div class="overlay" id="ov"><div class="sheet"><div class="sh"><button class="btn ghost sm" id="back">→ رجوع</button><b class="grow">' + (m ? 'تعديل ' + esc(m.name) : 'عضو جديد') + '</b></div><div class="sb">' +
     '<label class="lb">الاسم</label><input class="inp" id="mName" value="' + esc(m ? m.name : '') + '" placeholder="مثال: Sara Ali">' +
@@ -116,6 +123,13 @@ function editMember(id) {
     '<label class="lb">الموافقة على المحتوى</label><div class="toggles"><button class="tg' + (m && m.can_approve ? ' on' : '') + '" id="mAppr">يقدر يوافق أو يطلب تعديل</button></div>' +
     (m ? '' : '<label class="lb">كلمة مرور مؤقتة</label><div class="linkrow"><input class="inp lat" id="mPw" dir="ltr" value="' + pw + '"><button class="btn" id="regen">↻</button></div>') +
     '<div id="mMsg"></div>' +
+    (off ? '<div class="alert bad" style="margin-top:12px">الحساب ده موقوف' + (m.suspended_at ? ' من ' + esc(new Date(m.suspended_at).toLocaleDateString('ar-EG')) : '') + (m.suspended_by ? ' بواسطة ' + esc(nameOf(m.suspended_by)) : '') + '. مش بيقدر يدخل ولا يوصله أي إشعار.</div>' +
+      '<button class="btn pri" id="mReact" style="width:100%;margin-top:8px">إعادة تفعيل الحساب</button>' +
+      '<div class="muted small" style="margin-top:6px">بيرجع يدخل بنفس كلمة المرور، وإشعارات تليجرام و ntfy بترجع له.</div>' : '') +
+    (m && !off && m.id !== S.me.id ? '<div class="sectitle" style="color:var(--bad)">إيقاف الحساب</div><div class="card pad">' +
+      '<div class="small">لو العضو ساب الشغل: يقفل دخوله فورًا من كل الأجهزة، ويوقف كل إشعاراته (تليجرام، ntfy، المتصفح)، ومش بيقدر يعمل أي حاجة. كل شغله القديم (المحتوى، المهام، التعليقات، الشات) يفضل محفوظ وظاهر باسمه. تقدر ترجعه في أي وقت.</div>' +
+      '<label class="lb">نقل شغله المفتوح (المحتوى والمهام) إلى</label><select class="inp" id="mSusTo"><option value="">— بدون نقل —</option>' + others.map(o => '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>').join('') + '</select>' +
+      '<button class="btn bad" id="mSus" style="width:100%;margin-top:10px">إيقاف الحساب</button></div>' : '') +
     (m ? '<div class="sectitle">كلمة المرور</div><div class="card pad"><div class="muted small">ينشئ كلمة مرور مؤقتة جديدة، والعضو يغيرها أول ما يدخل.</div><button class="btn sm" id="mReset" style="margin-top:8px">إعادة تعيين كلمة المرور</button><div id="resetOut"></div></div>' +
       '<div class="sectitle">الصورة</div><button class="btn sm" id="mPhoto">تغيير صورة ' + esc(firstName(m.id)) + '</button>' +
       (m.id !== S.me.id ? '<div class="sectitle" style="color:var(--bad)">حذف نهائي</div><div class="card pad" style="border-color:var(--line-2)">' +
@@ -151,6 +165,26 @@ function editMember(id) {
       catch (e) { $('#resetOut').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
       $('#mReset').disabled = false;
     };
+    const sus = $('#mSus');
+    if (sus) sus.onclick = async () => {
+      const to = $('#mSusTo').value || null;
+      if (!confirm('إيقاف حساب ' + m.name + '؟\nهيخرج من كل الأجهزة فورًا، ومش هيقدر يدخل، ومش هيوصله أي إشعار.' + (to ? '\nشغله المفتوح هيتنقل لـ ' + nameOf(to) + '.' : ''))) return;
+      sus.disabled = true; sus.textContent = '...';
+      try {
+        const r = await teamAdmin({ action: 'suspend', id: m.id, transfer_to: to });
+        const moved = r && r.moved;
+        await Promise.all([loadTeam(), loadItems(), typeof loadTasks === 'function' ? loadTasks() : null]); renderAll();
+        const mv = moved ? ' — اتنقل ' + (moved.content || 0) + ' محتوى و' + (moved.tasks || 0) + ' مهمة لـ ' + esc(nameOf(to)) : '';
+        openTeam('<div class="alert ok" style="margin-top:12px">تم إيقاف حساب ' + esc(m.name) + mv + '. شغله القديم محفوظ.</div>');
+      } catch (e) { sus.disabled = false; sus.textContent = 'إيقاف الحساب'; msg(esc(e.message)); }
+    };
+    const react = $('#mReact');
+    if (react) react.onclick = async () => {
+      if (!confirm('إعادة تفعيل حساب ' + m.name + '؟')) return;
+      react.disabled = true;
+      try { await teamAdmin({ action: 'reactivate', id: m.id }); await loadTeam(); renderAll(); openTeam('<div class="alert ok" style="margin-top:12px">رجع حساب ' + esc(m.name) + ' شغال ' + ic('check') + '</div>'); }
+      catch (e) { react.disabled = false; msg(esc(e.message)); }
+    };
     const del = $('#mDel');
     if (del) {
       $('#mConfirm').oninput = () => { del.disabled = $('#mConfirm').value.trim().toLowerCase() !== m.id; };
@@ -169,3 +203,4 @@ function editMember(id) {
 
 
 VIEWS.team = viewTeam;
+

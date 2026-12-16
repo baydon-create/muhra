@@ -415,7 +415,7 @@ function renderSheet(it) {
     (titleLocked ? '<div class="titleinp" dir="auto">' + esc(it.title) + '</div>' : '<input dir="auto" class="titleinp" data-pf="title" value="' + esc(it.title) + '">') +
     rail + alert +
     '<details class="cdet"><summary><span>المسؤول والمساعدين</span><span class="muted small">' + esc(firstName(it.owner)) + (it.due_date ? ' · تسليم ' + fmtShort(it.due_date) : '') + '</span></summary>' +
-    '<div class="g2"><div><label class="lb">المسؤول عن الكارت من الفكرة للنشر</label><select class="inp" data-own="owner">' + S.team.map(m => '<option value="' + m.id + '"' + (m.id === it.owner ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></div>' +
+    '<div class="g2"><div><label class="lb">المسؤول عن الكارت من الفكرة للنشر</label><select class="inp" data-own="owner">' + (it.owner && S.teamMap[it.owner] && !S.teamMap[it.owner].active ? '<option value="' + esc(it.owner) + '" selected>' + esc(nameOf(it.owner)) + ' (موقوف)</option>' : '') + S.team.map(m => '<option value="' + m.id + '"' + (m.id === it.owner ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></div>' +
     '<div><label class="lb">تسليم الخطوة الحالية قبل</label><input type="date" class="inp" data-own="due_date" value="' + esc(it.due_date || '') + '"></div></div>' +
     '<label class="lb">مساعدين</label><div class="toggles" id="helpers">' + S.team.filter(m => m.id !== it.owner).map(m => '<button type="button" class="tg ' + ((it.helpers || []).includes(m.id) ? 'on' : '') + '" data-h="' + m.id + '">' + av(m.id) + esc(firstName(m.id)) + '</button>').join('') + '</div></details>' +
     stepPanel(it, view) +
