@@ -1,0 +1,92 @@
+# Weekly Muhra HQ backup: database + stored files, encrypted, kept as run artifacts.
+# Every run also restores the backup into a throwaway Supabase and checks every row came back,
+# then builds a dev copy (real structure + sample data) to prove supabase/seed.sql still fits.
+# A failed run means the backup or the restore is broken: GitHub emails you about it.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_URL            Supabase > Connect > Session pooler connection string, with the password filled in
+#   SUPABASE_SERVICE_ROLE_KEY  Supabase > Project Settings > API keys > service_role (to download the files)
+#   BACKUP_PASSPHRASE          a long passphrase you keep safe; without it the backup can't be opened
+# This repository is public: artifacts can be downloaded by any GitHub user, which is why they're encrypted,
+# and the scripts print only counts.
+name: Database backup
+
+on:
+  schedule:
+    - cron: '37 23 * * 4'   # Thursday 23:37 UTC = Friday 01:37 Cairo
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_URL: https://ltwzmjqrlvqbndmipufm.supabase.co
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      SUPABASE_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are set
+        run: |
+          missing=""
+          [ -n "$DB_URL" ] || missing="$missing SUPABASE_DB_URL"
+          [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || missing="$missing SUPABASE_SERVICE_ROLE_KEY"
+          [ -n "$BACKUP_PASSPHRASE" ] || missing="$missing BACKUP_PASSPHRASE"
+          [ -z "$missing" ] || { echo "::error::Add these repository secrets first:$missing"; exit 1; }
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0   # the version these scripts were tested with
+
+      - name: Back up the database
+        run: scripts/db/backup.sh out
+
+      - name: Back up the stored files
+        run: |
+          python3 scripts/db/files.py backup files
+          tar -C files -cf - . | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 -o "out/muhra-files-$(date -u +%F).tar.gpg" 3<<<"$BACKUP_PASSPHRASE"
+          rm -rf files
+          ls -la out | awk 'NR>1{print $5, $9}'
+
+      - name: Keep the database backup (90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: muhra-db-${{ github.run_number }}
+          path: out/muhra-db-*.gpg
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Keep the files backup (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: muhra-files-${{ github.run_number }}
+          path: out/muhra-files-*.gpg
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Restore test (every row must come back)
+        run: |
+          mkdir -p /tmp/rt && cd /tmp/rt && supabase init >/dev/null
+          supabase start -x realtime,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >/dev/null
+          cd "$GITHUB_WORKSPACE"
+          TARGET_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres scripts/db/restore.sh out/muhra-db-*.gpg
+
+      - name: Dev copy test (real structure + sample data)
+        run: DEV_DIR=/tmp/rt scripts/db/dev-copy.sh out/muhra-db-*.gpg
+
+      - name: Clean up
+        if: always()
+        run: supabase stop --workdir /tmp/rt --no-backup || true

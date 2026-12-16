@@ -3,12 +3,15 @@
    Shared by every module: config, state, helpers, data, login, shell, router, realtime. */
 
 /* ───────── CONFIG ───────── */
-const SB_URL = 'https://ltwzmjqrlvqbndmipufm.supabase.co';
+// ?local on this computer (localhost only) talks to the dev copy from scripts/db/dev-copy.sh instead of the real database.
+const LOCAL_DB = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]local\b/.test(location.search);
+const SB_URL = LOCAL_DB ? 'http://127.0.0.1:54321' : 'https://ltwzmjqrlvqbndmipufm.supabase.co';
 // Supabase publishable key: opens nothing on its own. Every table requires a signed-in team member (row level security).
-const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx0d3ptanFybHZxYm5kbWlwdWZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzcxMDA3NTEsImV4cCI6MjA5MjY3Njc1MX0.pvp5NFr2tOTw_MJHIxHO9kK7cQ75QjL5N8AcewXIVOM';
+// The local one is the standard key every Supabase dev copy ships with.
+const SB_KEY = LOCAL_DB ? 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0' : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx0d3ptanFybHZxYm5kbWlwdWZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzcxMDA3NTEsImV4cCI6MjA5MjY3Njc1MX0.pvp5NFr2tOTw_MJHIxHO9kK7cQ75QjL5N8AcewXIVOM';
 const BUCKET = 'task-attachments';
 const UID_KEY = 'muhra_uid_v3';
-const AUTH_KEY = 'muhra-team-auth';                 // one login session for the hub and every embedded module
+const AUTH_KEY = LOCAL_DB ? 'muhra-dev-auth' : 'muhra-team-auth';                 // one login session for the hub and every embedded module
 const LOGIN_DOMAIN = 'team.muhrastore.com';
 const LINKS = {
   drive: 'https://drive.google.com/drive/my-drive',
