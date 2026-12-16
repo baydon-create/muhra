@@ -262,11 +262,13 @@ function recStop(folder) {
 
 /* ───────── DATA ───────── */
 async function loadTeam() {
-  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve,active,suspended_at').order('created_at');
+  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve,active,suspended_at,kind').order('created_at');
   if (error) throw error;
-  // S.team: active members (pickers, mentions, notifications). S.suspended: suspended members, still in
-  // S.teamMap so their past work keeps their name and photo.
-  S.team = (t || []).filter(m => m.active); S.suspended = (t || []).filter(m => !m.active);
+  // S.team: active members (pickers, mentions, notifications). S.suspended: suspended members. S.former: removed
+  // members (archived). All of them, plus system senders (n8n, Shopify), stay in S.teamMap so past work keeps its name.
+  const person = m => (m.kind || 'person') === 'person';
+  S.team = (t || []).filter(m => m.active && person(m)); S.suspended = (t || []).filter(m => !m.active && person(m));
+  S.former = (t || []).filter(m => m.kind === 'former');
   S.teamMap = Object.fromEntries((t || []).map(m => [m.id, m]));
   loadPhotos();   // never waited on: the app opens without the photos and shows them when they arrive
 }

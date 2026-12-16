@@ -20,7 +20,7 @@ Redeploy one with `supabase functions deploy <name>`; add `--no-verify-jwt` wher
 | shopify-products | 2 | yes |
 | shopify-proxy | 18 | no |
 | shopify-sales | 7 | no |
-| team-admin | 7 | yes |
+| team-admin | 8 | yes |
 | telegram-bot | 2 | no |
 | ugc-discover | 4 | yes |
 | ugc-discover-meta | 4 | yes |

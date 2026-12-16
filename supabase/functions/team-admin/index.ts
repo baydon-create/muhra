@@ -1,4 +1,5 @@
-// Muhra team management: admins add, edit, reset passwords, suspend/reactivate and permanently delete members.
+// Muhra team management: admins add, edit, reset passwords, suspend/reactivate and remove members.
+// Removing archives the member (kind 'former'): login deleted, gone from every list, name kept on past work.
 // Runs with the service role on the server; callers must be signed-in active admins.
 //
 // Suspend: the member row stays (active = false) so their past work keeps their name, but the login is
@@ -39,8 +40,8 @@ Deno.serve(async (req) => {
     const action = String(body.action || '');
 
     const getMember = async (id: string) => {
-      const { data } = await admin.from('team_members').select('id,name,role,active,user_id,can_approve').eq('id', id).maybeSingle();
-      return data;
+      const { data } = await admin.from('team_members').select('id,name,role,active,user_id,can_approve,kind').eq('id', id).maybeSingle();
+      return data && data.kind === 'person' ? data : null;   // archived and system records can't be managed
     };
     const countOthers = async (exceptId: string, col: 'role' | 'can_approve') => {
       let q = admin.from('team_members').select('id', { count: 'exact', head: true }).eq('active', true).neq('id', exceptId);
@@ -62,7 +63,8 @@ Deno.serve(async (req) => {
       if (!/^[a-z][a-z0-9_]{2,19}$/.test(username)) return json({ error: 'bad_username' }, 400);
       if (!name) return json({ error: 'name_required' }, 400);
       if (password.length < 8) return json({ error: 'weak_password' }, 400);
-      if (await getMember(username)) return json({ error: 'username_taken' }, 409);
+      const { data: taken } = await admin.from('team_members').select('id').eq('id', username).maybeSingle();   // archived names stay taken
+      if (taken) return json({ error: 'username_taken' }, 409);
       const { data: cu, error: ce } = await admin.auth.admin.createUser({
         email: `${username}@${DOMAIN}`, password, email_confirm: true,
         user_metadata: { member_id: username, must_change_password: true },
@@ -171,12 +173,21 @@ Deno.serve(async (req) => {
       if (to) { const t = await getMember(to); if (!t || t.id === m.id || !t.active) to = null; }
       const { data: moved, error: te } = await admin.rpc('hq_admin_transfer', { p_from: m.id, p_to: to });
       if (te) return json({ error: 'transfer_failed' }, 500);
-      const { error: de } = await admin.from('team_members').delete().eq('id', m.id);
+      // The row is archived, not removed: everything they ever did keeps pointing at it (and showing their name),
+      // but they leave every list, can't sign in and get no notifications.
+      const { error: de } = await admin.from('team_members').update({
+        kind: 'former', active: false, user_id: null, role: 'member', can_approve: false,
+        suspended_at: new Date().toISOString(), suspended_by: me.id,
+      }).eq('id', m.id);
       if (de) return json({ error: 'delete_failed' }, 500);
+      await admin.from('hq_telegram').delete().eq('member_id', m.id);
+      await admin.from('hq_ntfy').delete().eq('member_id', m.id);
+      await admin.from('hq_studio_members').delete().eq('member_id', m.id);
       if (m.user_id) {
+        await admin.rpc('hq_admin_end_sessions', { p_user: m.user_id });
         const { data: au } = await admin.auth.admin.getUserById(m.user_id);
         // Team-only accounts are removed for good. A personal email account (used for other tools too)
-        // loses all team access because its team_members row is gone.
+        // loses all team access because the archived row no longer points at it.
         if (au?.user?.email?.endsWith('@' + DOMAIN)) await admin.auth.admin.deleteUser(m.user_id);
       }
       await log('member_delete', m.id, m.name, { transfer_to: to, moved });

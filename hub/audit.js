@@ -138,7 +138,7 @@ async function renderLog(box, more) {
   if (!box.isConnected) return;
   if (error) { box.innerHTML = '<div class="alert bad">تعذر تحميل السجل: ' + esc(error.message) + '</div>'; return; }
   A.rows = A.rows.concat(data || []); A.end = (data || []).length < LOG_PAGE;
-  const people = [...S.team, ...S.suspended];
+  const people = [...S.team, ...S.suspended, ...(S.former || [])];
   box.innerHTML = '<div class="row wrap" style="gap:6px;margin-bottom:10px">' +
     '<select class="inp" id="auWho" style="flex:1;min-width:120px"><option value="">كل الناس</option>' + people.map(m => '<option value="' + esc(m.id) + '"' + (A.who === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '<option value="_sys"' + (A.who === '_sys' ? ' selected' : '') + '>النظام (تلقائي)</option></select>' +
     '<select class="inp" id="auGrp" style="flex:1;min-width:120px"><option value="">كل الأقسام</option>' + Object.entries(AU_GROUP_N).map(([k, n]) => '<option value="' + k + '"' + (A.grp === k ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>' +
