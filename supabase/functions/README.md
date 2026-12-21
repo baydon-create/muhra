@@ -19,12 +19,10 @@ Redeploy one with `supabase functions deploy <name>`; add `--no-verify-jwt` wher
 | shopify-oauth-callback | 10 | yes |
 | shopify-products | 2 | yes |
 | shopify-proxy | 18 | no |
-| shopify-sales | 7 | no |
+| shopify-sales | 8 | no |
 | team-admin | 8 | yes |
 | telegram-bot | 2 | no |
 | ugc-discover | 4 | yes |
 | ugc-discover-meta | 4 | yes |
-
-`shopify-sales`: the code here is newer than live version 7 (returns, edited orders and late returns are counted correctly) until it is redeployed.
 
 Not saved: `tmp-reel-review`, `tmp-media-copy`, `tmp-reel-pipeline` (one-off helpers, to be removed).
