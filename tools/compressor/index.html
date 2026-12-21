@@ -6,17 +6,17 @@
 <title>Media Compressor</title>
 <meta name="description" content="Bulk image and video compression for Shopify. Runs entirely on your device.">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#151412" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0E1F1E" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232952CC'/%3E%3Cpath d='M11 7v6h-4M21 7v6h4M11 25v-6h-4M21 25v-6h4' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F8F8F6; --surface-3:#EFEEEB;
-  --ink:#1B1512; --ink-2:#463D37; --muted:#6D655E; --line:#E8E7E3; --line-strong:#D6D3CD;
-  --accent:#261A14; --accent-hover:#432F25; --accent-ink:#FFFFFF; --accent-soft:#FBF1E8; --accent-line:#D9B392;
-  --ok:#17784A; --ok-soft:#E6F4EC; --warn:#955100; --warn-soft:#FDF1DC; --bad:#C2312B; --bad-soft:#FDECEA;
+  --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F4F8F7; --surface-3:#E8EFEE;
+  --ink:#10201F; --ink-2:#344846; --muted:#556866; --line:#DCE6E4; --line-strong:#BFCECB;
+  --accent:#2557C9; --accent-hover:#1B46A8; --accent-ink:#FFFFFF; --accent-soft:#E4ECFF; --accent-line:#9DB6EE;
+  --ok:#15773F; --ok-soft:#DFF5E7; --warn:#935000; --warn-soft:#FFEFCF; --bad:#C4262B; --bad-soft:#FFE6E5;
   --shadow-sm:0 1px 2px rgba(29,24,20,.04);
   --shadow:0 1px 2px rgba(29,24,20,.04),0 4px 16px -4px rgba(29,24,20,.07);
   --shadow-lg:0 24px 64px -16px rgba(29,24,20,.3);
@@ -26,18 +26,18 @@
 }
 /* Dark theme: follows the device, or the hub's saved choice */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#151412; --surface:#151412; --surface-2:#1C1A18; --surface-3:#272421;
-  --ink:#F6F3EF; --ink-2:#D5CFC8; --muted:#A59D95; --line:#292623; --line-strong:#3D3934;
-  --accent:#F6F3EF; --accent-hover:#FFFFFF; --accent-ink:#1B1512; --accent-soft:#2C2018; --accent-line:#8A5F3C;
-  --ok:#4CC38A; --ok-soft:#13291E; --warn:#F2AE55; --warn-soft:#2E2212; --bad:#F57B70; --bad-soft:#331917;
+  --bg:#0E1F1E; --surface:#0E1F1E; --surface-2:#142927; --surface-3:#1D3533;
+  --ink:#EEF7F5; --ink-2:#C6D9D6; --muted:#97AFAC; --line:#213A38; --line-strong:#34514E;
+  --accent:#8AAEFF; --accent-hover:#A9C3FF; --accent-ink:#10201F; --accent-soft:#182A4C; --accent-line:#4A6FBF;
+  --ok:#56CF8E; --ok-soft:#12331F; --warn:#F5B355; --warn-soft:#38270D; --bad:#FF8680; --bad-soft:#3E1A1B;
   --shadow-sm:none; --shadow:0 1px 2px rgba(0,0,0,.45); --shadow-lg:0 24px 64px -12px rgba(0,0,0,.7);
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --bg:#151412; --surface:#151412; --surface-2:#1C1A18; --surface-3:#272421;
-  --ink:#F6F3EF; --ink-2:#D5CFC8; --muted:#A59D95; --line:#292623; --line-strong:#3D3934;
-  --accent:#F6F3EF; --accent-hover:#FFFFFF; --accent-ink:#1B1512; --accent-soft:#2C2018; --accent-line:#8A5F3C;
-  --ok:#4CC38A; --ok-soft:#13291E; --warn:#F2AE55; --warn-soft:#2E2212; --bad:#F57B70; --bad-soft:#331917;
+  --bg:#0E1F1E; --surface:#0E1F1E; --surface-2:#142927; --surface-3:#1D3533;
+  --ink:#EEF7F5; --ink-2:#C6D9D6; --muted:#97AFAC; --line:#213A38; --line-strong:#34514E;
+  --accent:#8AAEFF; --accent-hover:#A9C3FF; --accent-ink:#10201F; --accent-soft:#182A4C; --accent-line:#4A6FBF;
+  --ok:#56CF8E; --ok-soft:#12331F; --warn:#F5B355; --warn-soft:#38270D; --bad:#FF8680; --bad-soft:#3E1A1B;
   --shadow-sm:none; --shadow:0 1px 2px rgba(0,0,0,.45); --shadow-lg:0 24px 64px -12px rgba(0,0,0,.7);
   color-scheme:dark;
 }

@@ -138,9 +138,9 @@ function viewPublish(v) {
 
 /* ───────── EMBEDDED MODULES ───────── */
 const FRAMES = {
-  intel: { src: 'intel/index.html?embed=1&v=5', title: 'Competitor Intel', view: 'overview' },
-  ugc: { src: 'intel/index.html?embed=1&v=5', title: 'UGC Creators', view: 'ugcDiscover', shared: 'intel' },
-  tools: { src: 'tools/compressor/index.html?embed=1&v=2', title: 'Media Compressor' }
+  intel: { src: 'intel/index.html?embed=1&v=6', title: 'Competitor Intel', view: 'overview' },
+  ugc: { src: 'intel/index.html?embed=1&v=6', title: 'UGC Creators', view: 'ugcDiscover', shared: 'intel' },
+  tools: { src: 'tools/compressor/index.html?embed=1&v=3', title: 'Media Compressor' }
 };
 function frameKey(route) { return (FRAMES[route] && FRAMES[route].shared) || route; }
 function showFrame(route, arg) {

@@ -12,10 +12,10 @@
 <style>
 :root{
   /* Muhra brand: logo brown on light beige */
-  --paper:#FFFFFF; --surface:#FFFFFF; --ink:#1B1512; --muted:#6D655E; --line:#E8E7E3;
-  --brand:#261A14; --brand-soft:#EFEEEB; --on-brand:#FFFFFF; --accent:#AE5D22;
-  --good:#17784A; --good-soft:#E6F4EC; --warn:#955100; --warn-soft:#FDF1DC;
-  --bad:#C2312B; --bad-soft:#FDECEA; --slate:#8E4B18; --link:#8E4B18;
+  --paper:#FFFFFF; --surface:#FFFFFF; --ink:#10201F; --muted:#556866; --line:#DCE6E4;
+  --brand:#97307F; --brand-soft:#F9E9F5; --on-brand:#FFFFFF; --accent:#97307F;
+  --good:#15773F; --good-soft:#DFF5E7; --warn:#935000; --warn-soft:#FFEFCF;
+  --bad:#C4262B; --bad-soft:#FFE6E5; --slate:#97307F; --link:#97307F;
   --radius-lg:14px; --radius-sm:8px;
   --font:'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
   box-sizing:border-box;
@@ -23,10 +23,10 @@
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --paper:#151412; --surface:#151412; --ink:#F6F3EF; --muted:#A59D95; --line:#292623;
-    --brand:#F6F3EF; --brand-soft:#272421; --on-brand:#1B1512; --accent:#E8995A;
-    --good:#4CC38A; --good-soft:#13291E; --warn:#F2AE55; --warn-soft:#2E2212;
-    --bad:#F57B70; --bad-soft:#331917; --slate:#F1B585; --link:#F1B585;
+    --paper:#0E1F1E; --surface:#0E1F1E; --ink:#EEF7F5; --muted:#97AFAC; --line:#213A38;
+    --brand:#E88BD0; --brand-soft:#3A1F35; --on-brand:#10201F; --accent:#E88BD0;
+    --good:#56CF8E; --good-soft:#12331F; --warn:#F5B355; --warn-soft:#38270D;
+    --bad:#FF8680; --bad-soft:#3E1A1B; --slate:#E88BD0; --link:#E88BD0;
   }
 }
 *,*::before,*::after{box-sizing:inherit}
@@ -467,9 +467,9 @@ html.embed td.num,html.embed th.num{text-align:end}
 html.embed .card,html.embed .panel{border-radius:14px}
 html.embed body{background:var(--paper)}
 /* Embedded in the hub: the hub's palette (hub/hub.css), following the hub's theme setting */
-html.embed{--paper:#FFFFFF;--surface:#FFFFFF;--ink:#1B1512;--muted:#6D655E;--line:#E8E7E3;--brand:#261A14;--brand-soft:#EFEEEB;--on-brand:#FFFFFF;--accent:#AE5D22;--slate:#8E4B18;--link:#8E4B18;--good:#17784A;--good-soft:#E6F4EC;--warn:#955100;--warn-soft:#FDF1DC;--bad:#C2312B;--bad-soft:#FDECEA}
-@media (prefers-color-scheme:dark){html.embed:not([data-theme="light"]){--paper:#151412;--surface:#151412;--ink:#F6F3EF;--muted:#A59D95;--line:#292623;--brand:#F6F3EF;--brand-soft:#272421;--on-brand:#1B1512;--accent:#E8995A;--slate:#F1B585;--link:#F1B585;--good:#4CC38A;--good-soft:#13291E;--warn:#F2AE55;--warn-soft:#2E2212;--bad:#F57B70;--bad-soft:#331917}}
-html.embed[data-theme="dark"]{--paper:#151412;--surface:#151412;--ink:#F6F3EF;--muted:#A59D95;--line:#292623;--brand:#F6F3EF;--brand-soft:#272421;--on-brand:#1B1512;--accent:#E8995A;--slate:#F1B585;--link:#F1B585;--good:#4CC38A;--good-soft:#13291E;--warn:#F2AE55;--warn-soft:#2E2212;--bad:#F57B70;--bad-soft:#331917}
+html.embed{--paper:#FFFFFF;--surface:#FFFFFF;--ink:#10201F;--muted:#556866;--line:#DCE6E4;--brand:#97307F;--brand-soft:#F9E9F5;--on-brand:#FFFFFF;--accent:#97307F;--slate:#97307F;--link:#97307F;--good:#15773F;--good-soft:#DFF5E7;--warn:#935000;--warn-soft:#FFEFCF;--bad:#C4262B;--bad-soft:#FFE6E5}
+@media (prefers-color-scheme:dark){html.embed:not([data-theme="light"]){--paper:#0E1F1E;--surface:#0E1F1E;--ink:#EEF7F5;--muted:#97AFAC;--line:#213A38;--brand:#E88BD0;--brand-soft:#3A1F35;--on-brand:#10201F;--accent:#E88BD0;--slate:#E88BD0;--link:#E88BD0;--good:#56CF8E;--good-soft:#12331F;--warn:#F5B355;--warn-soft:#38270D;--bad:#FF8680;--bad-soft:#3E1A1B}}
+html.embed[data-theme="dark"]{--paper:#0E1F1E;--surface:#0E1F1E;--ink:#EEF7F5;--muted:#97AFAC;--line:#213A38;--brand:#E88BD0;--brand-soft:#3A1F35;--on-brand:#10201F;--accent:#E88BD0;--slate:#E88BD0;--link:#E88BD0;--good:#56CF8E;--good-soft:#12331F;--warn:#F5B355;--warn-soft:#38270D;--bad:#FF8680;--bad-soft:#3E1A1B}
 html.embed h1,html.embed h2,html.embed h3{letter-spacing:0}
 html.embed .side{top:0}
 html.embed h1,html.embed h2{font-family:'Alexandria',var(--font);font-weight:600}

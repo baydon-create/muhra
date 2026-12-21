@@ -30,7 +30,7 @@ function setTheme(t) {
   try { t ? localStorage.setItem('hq-theme', t) : localStorage.removeItem('hq-theme'); } catch (e) {}
   if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
   const dark = t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches);
-  const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? '#151412' : '#FFFFFF');
+  const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute('content', dark ? '#0E1F1E' : '#FFFFFF');
   document.querySelectorAll('#frames iframe').forEach(f => { try { const r = f.contentDocument.documentElement; t ? r.setAttribute('data-theme', t) : r.removeAttribute('data-theme'); } catch (e) {} });
 }
 function themeSwitch() { const cur = getTheme(); return '<div class="theme-seg" role="group" aria-label="المظهر">' + [['', 'تلقائي'], ['light', 'فاتح'], ['dark', 'داكن']].map(([k, n]) => '<button data-theme-set="' + k + '" class="' + (cur === k ? 'on' : '') + '" aria-pressed="' + (cur === k) + '">' + n + '</button>').join('') + '</div>'; }

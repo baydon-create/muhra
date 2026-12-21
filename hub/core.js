@@ -333,7 +333,7 @@ async function updateItem(id, patch, silent) {
 
 /* ───────── LOGIN ───────── */
 /* The horseshoe from the logo's U, large: rim, fuller groove and nail holes. */
-const HORSESHOE = '<svg viewBox="0 0 600 640" fill="none"><path fill="#AE5D22" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#D98B4C" stroke-width="2" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#8A4517" stroke-width="24" stroke-linecap="round" d="M156 62C92 226 88 545 300 545S508 226 444 62"/><g fill="#261A14"><rect x="129" y="125" width="9" height="28" rx="2" transform="rotate(12 133 139)"/><rect x="462" y="125" width="9" height="28" rx="2" transform="rotate(-12 467 139)"/><rect x="116" y="205" width="9" height="28" rx="2" transform="rotate(5 120 219)"/><rect x="475" y="205" width="9" height="28" rx="2" transform="rotate(-5 480 219)"/><rect x="113" y="289" width="9" height="28" rx="2" transform="rotate(-3 118 303)"/><rect x="478" y="289" width="9" height="28" rx="2" transform="rotate(3 482 303)"/><rect x="124" y="369" width="9" height="28" rx="2" transform="rotate(-13 128 383)"/><rect x="467" y="369" width="9" height="28" rx="2" transform="rotate(13 472 383)"/></g></svg>';
+const HORSESHOE = '<svg viewBox="0 0 600 640" fill="none"><path fill="#F2A541" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#FFD08A" stroke-width="2" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#C8761A" stroke-width="24" stroke-linecap="round" d="M156 62C92 226 88 545 300 545S508 226 444 62"/><g fill="#0A3634"><rect x="129" y="125" width="9" height="28" rx="2" transform="rotate(12 133 139)"/><rect x="462" y="125" width="9" height="28" rx="2" transform="rotate(-12 467 139)"/><rect x="116" y="205" width="9" height="28" rx="2" transform="rotate(5 120 219)"/><rect x="475" y="205" width="9" height="28" rx="2" transform="rotate(-5 480 219)"/><rect x="113" y="289" width="9" height="28" rx="2" transform="rotate(-3 118 303)"/><rect x="478" y="289" width="9" height="28" rx="2" transform="rotate(3 482 303)"/><rect x="124" y="369" width="9" height="28" rx="2" transform="rotate(-13 128 383)"/><rect x="467" y="369" width="9" height="28" rx="2" transform="rotate(13 472 383)"/></g></svg>';
 function loginShell(inner) {
   $('#app').innerHTML = '<div class="login"><div class="art" aria-hidden="true">' + HORSESHOE + '</div><div class="box"><span class="login-logo"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"></span>' + inner + '</div></div>';
 }
@@ -501,11 +501,11 @@ function renderShell() {
         '<div class="pgt"><h1 id="pgTitle"></h1><p id="pgSub"></p></div>' +
         '<div class="sp"></div>' +
         '<button class="searchbox" id="searchBtn" aria-label="بحث">' + icon('search', 17) + '<span>ابحث في كل حاجة…</span><kbd>' + MOD_K + '</kbd></button>' +
-        '<button class="btn pri newbtn" id="newBtn">' + ic('plus', 15) + '<span id="newLbl"></span></button>' +
+        '<button class="btn cta newbtn" id="newBtn">' + ic('plus', 15) + '<span id="newLbl"></span></button>' +
         '<button class="hbtn me" id="meBtn" aria-label="حسابي">' + av(S.me.id) + '</button>' +
       '</header>' +
       '<div class="phead" id="phead"><h1 id="pgTitleM"></h1><p id="pgSubM"></p></div>' +
-      '<main id="view"></main><div id="frames" class="hidden"></div>' +
+      '<section id="guide" class="guide hidden" aria-label="الخطوة الجاية"></section><main id="view"></main><div id="frames" class="hidden"></div>' +
     '</div>' +
     '<button class="fab" id="fab" aria-label="جديد">' + '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' + '</button><nav class="bottom" id="nav"></nav>';
   $('#fab').onclick = () => fabAction();
@@ -564,21 +564,21 @@ if (!window._hqPolishObs) {
     .observe(document.documentElement, { childList: true, subtree: true });
 }
 function navItem(r, b, cls) {
-  const n = b[r.k] ? '<span class="dot">' + (b[r.k] > 99 ? '99+' : b[r.k]) + '</span>' : '';
+  const n = b[r.k] ? '<span class="dot' + (['home', 'content'].includes(r.k) ? ' hot' : '') + '">' + (b[r.k] > 99 ? '99+' : b[r.k]) + '</span>' : '';
   return '<button data-go="' + r.k + '" class="' + cls + (S.route === r.k ? ' on' : '') + '">' + icon(r.ic, cls === 'sitem' ? 18 : 22) + '<span>' + r.n + '</span>' + n + '</button>';
 }
 /* A menu group folds. Folded, it still shows the open page and how many things are waiting inside. */
 function navGroup(g, gn, b) {
   const rs = ROUTES.filter(r => r.g === g && routeShown(r)); if (!rs.length) return '';
   const shut = lsGet('hq.navClosed', []).includes(g), n = shut ? rs.reduce((a, r) => a + (r.k === S.route ? 0 : b[r.k] || 0), 0) : 0;
-  return '<div class="sgroup"><button class="sglabel" data-ngroup="' + g + '" aria-expanded="' + !shut + '"><span>' + gn + '</span>' + ic('chevD', 12) + (n ? '<span class="dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</button>' +
+  return '<div class="sgroup" data-g="' + g + '"><button class="sglabel" data-ngroup="' + g + '" aria-expanded="' + !shut + '"><span>' + gn + '</span>' + ic('chevD', 12) + (n ? '<span class="dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</button>' +
     rs.filter(r => !shut || r.k === S.route).map(r => navItem(r, b, 'sitem')).join('') + '</div>';
 }
 function renderNav() {
   if (!$('#nav')) return;
   const nav0 = $('.snav'), navTop = nav0 ? nav0.scrollTop : 0;
   const b = badges();
-  $('#side').innerHTML = '<button class="sclose" id="sclose" aria-label="إغلاق القائمة">' + icon('x', 20) + '</button><a class="sbrand" href="#/home"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span>HQ</span></a>' +
+  $('#side').innerHTML = '<button class="sclose" id="sclose" aria-label="إغلاق القائمة">' + icon('x', 20) + '</button><a class="sbrand" href="#/home"><img src="assets/muhra-logo-light.png" alt="Muhra"><span>HQ</span></a>' +
     '<div class="snav">' + Object.entries(GROUPS).map(([g, gn]) => navGroup(g, gn, b)).join('') + '</div>' +
     '<button class="sfoot" data-go="team">' + av(S.me.id) + '<span class="grow"><b>' + esc(S.me.name) + '</b><small>' + (S.me.role === 'admin' ? 'مدير' : 'عضو') + (S.me.title ? ' · ' + esc(S.me.title) : '') + '</small></span></button>';
   $$('[data-ngroup]', $('#side')).forEach(el => el.onclick = () => {
@@ -586,7 +586,8 @@ function renderNav() {
     lsS('hq.navClosed', shut.includes(g) ? shut.filter(x => x !== g) : [...shut, g]);
     renderNav(); const again = $('[data-ngroup="' + g + '"]'); if (again) again.focus();
   });
-  $('.snav').scrollTop = navTop;
+  const sn = $('.snav'), on = $('.sitem.on', sn); sn.scrollTop = navTop;
+  if (on && S._navRoute !== S.route) { S._navRoute = S.route; const a = on.getBoundingClientRect(), b0 = sn.getBoundingClientRect(); if (a.bottom > b0.bottom - 26 || a.top < b0.top) sn.scrollTop += a.top - b0.top - sn.clientHeight / 2; }   // the open page is always visible in the menu
   $('#sclose').onclick = () => toggleDrawer(false);
   $$('a.sbrand', $('#side')).forEach(a => a.onclick = () => toggleDrawer(false));
   const inMore = !MOBILE_TABS.includes(S.route);
@@ -661,7 +662,7 @@ function setRoute(route, arg) {
   S.route = route; S.routeArg = arg || null;
   if (document.body.classList.contains('drawer-open')) toggleDrawer(false);
   if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.revising = null; }
-  document.body.dataset.route = route;
+  document.body.dataset.route = route; document.body.dataset.g = (RM[route] || RM.home).g;   // the area sets the page's colour
   renderAll();
   if (changed) {
     window.scrollTo(0, 0); const sh = $('.shell'), v = $('#view'); if (sh) sh.scrollTop = 0;   // on desktop the work panel scrolls, not the page
@@ -685,6 +686,7 @@ function renderAll() {
   }
   const fab = $('#fab'); if (fab) fab.classList.toggle('hidden', !fabFor());
   setPageHeader();
+  renderGuide();
   if (S.openId && typeof refreshSheetLive === 'function') refreshSheetLive();
   if (S.openTaskId && typeof refreshTaskLive === 'function') refreshTaskLive();
 }

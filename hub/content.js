@@ -12,28 +12,28 @@ function viewHome(v) {
   const waitingMine = S.items.filter(i => i.stage === 'review' && i.owner === me);
   const shown = new Set([...mine, ...(isApprover() ? review : []), ...waitingMine].map(i => i.id));
   const notReady = S.items.filter(i => !shown.has(i.id) && i.publish_date && dayDiff(i.publish_date) >= 0 && dayDiff(i.publish_date) <= 2 && !DONE_STAGES.includes(i.stage));
-  const n = (c, one, two, few, many) => c === 1 ? one : c === 2 ? two : c + ' ' + (c >= 3 && c <= 10 ? few : many);   // Arabic counting
-  const on = k => S.items.filter(i => i.publish_date === k).length, posts = c => n(c, 'منشور واحد', 'منشورين', 'منشورات', 'منشور');
+  const n = cntAr, on = k => S.items.filter(i => i.publish_date === k).length, posts = c => n(c, 'منشور واحد', 'منشورين', 'منشورات', 'منشور');
   const t0 = on(today()), t1 = on(addDays(today(), 1)), late = mine.filter(isLate).length + S.tasks.filter(t => assigneesOf(t).includes(me) && isOD(t)).length;
-  const kpi = (v, l, cls, href, k) => '<a class="card kpi hk' + (cls ? ' ' + cls : '') + '" href="' + href + '"><div class="v">' + v + '</div><div class="l">' + ic(k, 15) + l + '</div></a>';
-  let html = '<div class="hero"><div><p class="hdate">' + fmtDay(today()) + '</p><h2>' + (h >= 4 && h < 12 ? 'صباح الخير' : 'مساء الخير') + ' يا <bdi>' + esc(firstName(me)) + '</bdi></h2>' +
+  const kpi = (v, l, cls, href, k) => '<a class="card kpi hk' + (cls ? ' ' + cls : '') + '" href="' + href + '"><div class="v">' + v + '</div><div class="l">' + ic(k, 16) + l + '</div></a>';
+  const queue = focusQueue(), fc = homeFocus(queue);
+  let html = '<section class="hero"><span class="shoe" aria-hidden="true">' + HORSESHOE + '</span><div><p class="hdate">' + fmtDay(today()) + '</p><h2>' + (h >= 4 && h < 12 ? 'صباح الخير' : 'مساء الخير') + ' يا <bdi>' + esc(firstName(me)) + '</bdi></h2>' +
     '<p>' + (t0 ? 'النهارده <a href="#/calendar">' + posts(t0) + '</a>' : 'مفيش نشر <a href="#/calendar">النهارده</a>') + (t1 ? '، وبكرة ' + posts(t1) + '.' : '، وبكرة لسه فاضي.') +
-    (late ? ' وعليك <a href="#/tasks">' + n(late, 'حاجة واحدة متأخرة', 'حاجتين متأخرين', 'حاجات متأخرة', 'حاجة متأخرة') + '</a>.' : ' ومفيش حاجة متأخرة عليك.') + '</p></div></div>';
+    (late ? ' وعليك <a href="#/tasks">' + n(late, 'حاجة واحدة متأخرة', 'حاجتين متأخرين', 'حاجات متأخرة', 'حاجة متأخرة') + '</a>.' : ' ومفيش حاجة متأخرة عليك.') + '</p></div>' + fc.now + fc.plan + '</section>';
   html += '<div class="kpis k4">' +
     kpi(mine.length, 'محتوى عليك', '', '#/content', 'board') +
     kpi(openTasksN, 'مهام مفتوحة', '', '#/tasks', 'tasks') +
     (isApprover() ? kpi(review.length, 'بانتظار موافقتك', review.length ? 'warnk' : '', '#/content', 'crown') : kpi(waitingMine.length, 'مستني الموافقة', waitingMine.length ? 'warnk' : '', '#/content', 'crown')) +
     kpi(notReady.length, 'نشر قريب ومش جاهز', notReady.length ? 'badk' : '', '#/calendar', 'cal') + '</div>';
-  html += '<h2 class="sec">نشر الأسبوع<a class="seeall" href="#/calendar">التقويم</a></h2>' + weekStrip();
+  html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-work)">' + ic('cal', 16) + '</span>نشر الأسبوع<a class="seeall" href="#/calendar">التقويم</a></h2>' + weekStrip();
   html += (typeof pushBanner === 'function' ? pushBanner() : '');
   html += '<div class="hgrid"><div>';
-  if (isApprover() && review.length) html += '<h2 class="sec">بانتظار موافقتك <span class="n">' + review.length + '</span></h2><div class="appr">' +
+  if (isApprover() && review.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-finance)">' + ic('crown', 16) + '</span>بانتظار موافقتك <span class="n">' + review.length + '</span></h2><div class="appr">' +
     review.map(i => ccard(i, { noStage: true, extra: '<div class="row"><button class="btn ok sm" data-approve="' + i.id + '">موافقة</button><button class="btn sm" data-changes="' + i.id + '">طلب تعديل</button></div>' })).join('') + '</div>';
-  if (changes.length) html += '<h2 class="sec">تعديلات مطلوبة منك <span class="n">' + changes.length + '</span></h2><div class="list">' + changes.map(i => ccard(i, { extra: '<div class="alert warn" style="margin-top:7px;padding:7px 10px">' + esc(i.changes_note) + '</div>' })).join('') + '</div>';
-  html += '<h2 class="sec">مطلوب منك <span class="n">' + rest.length + '</span></h2>';
+  if (changes.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--bad)">' + ic('edit', 16) + '</span>تعديلات مطلوبة منك <span class="n">' + changes.length + '</span></h2><div class="list">' + changes.map(i => ccard(i, { extra: '<div class="alert warn" style="margin-top:7px;padding:7px 10px">' + esc(i.changes_note) + '</div>' })).join('') + '</div>';
+  html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-work)">' + ic('board', 16) + '</span>مطلوب منك <span class="n">' + rest.length + '</span></h2>';
   html += rest.length ? '<div class="list">' + rest.map(i => ccard(i)).join('') + '</div>' : '<div class="empty">مفيش محتوى عليك دلوقتي. خد فكرة من <a href="#/ideas">الأبحاث</a> أو ابدأ فكرة جديدة.</div>';
-  if (waitingMine.length) html += '<h2 class="sec">مستني الموافقة <span class="n">' + waitingMine.length + '</span></h2><div class="list">' + waitingMine.map(i => ccard(i)).join('') + '</div>';
-  if (notReady.length) html += '<h2 class="sec">نشره خلال يومين ولسه مش جاهز <span class="n">' + notReady.length + '</span></h2><div class="list">' + notReady.map(i => ccard(i)).join('') + '</div>';
+  if (waitingMine.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-finance)">' + ic('clock', 16) + '</span>مستني الموافقة <span class="n">' + waitingMine.length + '</span></h2><div class="list">' + waitingMine.map(i => ccard(i)).join('') + '</div>';
+  if (notReady.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--bad)">' + ic('alert', 16) + '</span>نشره خلال يومين ولسه مش جاهز <span class="n">' + notReady.length + '</span></h2><div class="list">' + notReady.map(i => ccard(i)).join('') + '</div>';
   html += '</div><div>';
   // Tasks, sign-offs and briefs live on the same home screen
   const myTasks = S.tasks.filter(t => assigneesOf(t).includes(me) && t.status !== 'Done')
@@ -41,15 +41,15 @@ function viewHome(v) {
   const toSign = S.tasks.filter(t => t.status === 'Done' && assigneesOf(t).includes(me) && !(t.signed_by || []).includes(me));
   const editReqs = isAdmin() ? S.tasks.filter(t => (t.edit_requests || []).some(r => dayDiff(String(r.created_at).slice(0, 10)) >= -7) && t.status !== 'Done') : [];
   const myBriefs = S.briefs.filter(b => (!b.assignees || !b.assignees.length || b.assignees.includes(me)) && dayDiff(String(b.created_at).slice(0, 10)) >= -3).slice(0, 4);
-  if (myBriefs.length) html += '<h2 class="sec">بريفات جديدة <span class="n">' + myBriefs.length + '</span><a class="seeall" href="#/briefs">الكل</a></h2><div class="list">' + myBriefs.map(briefMini).join('') + '</div>';
-  html += '<h2 class="sec">مهامي <span class="n">' + myTasks.length + '</span><a class="seeall" href="#/tasks">كل المهام</a></h2>';
+  if (myBriefs.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-research)">' + ic('crown', 16) + '</span>بريفات جديدة <span class="n">' + myBriefs.length + '</span><a class="seeall" href="#/briefs">الكل</a></h2><div class="list">' + myBriefs.map(briefMini).join('') + '</div>';
+  html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-ops)">' + ic('tasks', 16) + '</span>مهامي <span class="n">' + myTasks.length + '</span><a class="seeall" href="#/tasks">كل المهام</a></h2>';
   html += myTasks.length ? '<div class="list">' + myTasks.slice(0, 8).map(t => taskCard(t)).join('') + '</div>' : '<div class="empty">مفيش مهام مفتوحة عليك</div>';
-  if (toSign.length) html += '<h2 class="sec">محتاجة توقيعك <span class="n">' + toSign.length + '</span></h2><div class="list">' + toSign.map(t => taskCard(t)).join('') + '</div>';
-  if (editReqs.length) html += '<h2 class="sec">طلبات تعديل على المهام <span class="n">' + editReqs.length + '</span></h2><div class="list">' + editReqs.map(t => taskCard(t)).join('') + '</div>';
+  if (toSign.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--h-ops)">' + ic('pen', 16) + '</span>محتاجة توقيعك <span class="n">' + toSign.length + '</span></h2><div class="list">' + toSign.map(t => taskCard(t)).join('') + '</div>';
+  if (editReqs.length) html += '<h2 class="sec"><span class="hi" style="--hi:var(--bad)">' + ic('edit', 16) + '</span>طلبات تعديل على المهام <span class="n">' + editReqs.length + '</span></h2><div class="list">' + editReqs.map(t => taskCard(t)).join('') + '</div>';
   html += '</div></div>';
   v.innerHTML = html;
   if (typeof bindPushBanner === 'function') bindPushBanner(v);
-  bindWeekStrip(v);
+  bindWeekStrip(v); bindFocus(v, queue);
   v.querySelectorAll('[data-approve]').forEach(b => b.onclick = () => approveItem(S.items.find(x => x.id === b.dataset.approve)));
   v.querySelectorAll('[data-changes]').forEach(b => b.onclick = () => askChanges(S.items.find(x => x.id === b.dataset.changes)));
 }
