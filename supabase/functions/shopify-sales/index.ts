@@ -90,7 +90,7 @@ const ORDERS = `query($q: String!, $after: String) {
   orders(first: 10, after: $after, query: $q, sortKey: CREATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      sourceName test cancelledAt currentSubtotalLineItemsQuantity
+      createdAt sourceName test cancelledAt currentSubtotalLineItemsQuantity
       subtotalPriceSet { shopMoney { amount } }
       currentSubtotalPriceSet { shopMoney { amount } }
       currentTotalPriceSet { shopMoney { amount } }
@@ -265,6 +265,8 @@ async function monthTotals(m: string, costs: Map<string, number>, missing: Map<s
   for (let page = 0; page < 200; page++) {
     const d = await gql(ORDERS, { q, after });
     for (const o of d.orders.nodes) {
+      // Shopify's "created_at:<" with a date also returns orders placed on that date, so check the month here
+      if (cairoDay(o.createdAt).slice(0, 7) !== m) continue;
       seen++;
       if (o.test || o.cancelledAt) continue;
       const c = channelOf(o.sourceName);
