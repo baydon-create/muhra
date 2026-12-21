@@ -5,7 +5,9 @@
 //   pos                  -> popup   (Shopify POS: store, pop-ups, exhibitions)
 //   anything else        -> other
 // Cancelled and test orders are left out (refused COD deliveries end up cancelled).
-// Refunds count against the month the order was placed in.
+// Refunds count against the month the order was placed in. Pieces taken off an order count as returns even when no
+// money went back (a COD order edited before it was paid), the same way Shopify's own sales report counts them.
+// Orders changed in the last 3 days pull their own month in too, so a late return still corrects an older month.
 // Cost of goods = each variant's unit cost in Shopify (Inventory -> Cost per item) x units kept after refunds.
 // Months before hq_fin_settings.start_month are never read.
 //
@@ -88,12 +90,18 @@ const ORDERS = `query($q: String!, $after: String) {
   orders(first: 10, after: $after, query: $q, sortKey: CREATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      sourceName test cancelledAt subtotalLineItemsQuantity
+      sourceName test cancelledAt currentSubtotalLineItemsQuantity
       subtotalPriceSet { shopMoney { amount } }
+      currentSubtotalPriceSet { shopMoney { amount } }
+      currentTotalPriceSet { shopMoney { amount } }
+      currentTotalTaxSet { shopMoney { amount } }
+      taxesIncluded
       totalDiscountsSet { shopMoney { amount } }
       totalShippingPriceSet { shopMoney { amount } }
       totalRefundedSet { shopMoney { amount } }
       totalRefundedShippingSet { shopMoney { amount } }
+      fulfillments(first: 1) { createdAt }
+      refunds(first: 20) { createdAt }
       lineItems(first: 25) { nodes { title variantTitle currentQuantity variant { id } } }
     }
   }
@@ -104,7 +112,7 @@ const TXNS = `query($q: String!, $after: String) {
   orders(first: 50, after: $after, query: $q, sortKey: UPDATED_AT) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      name sourceName test
+      name createdAt sourceName test
       transactions(first: 20) { id kind status gateway processedAt amountSet { shopMoney { amount } } }
     }
   }
@@ -163,11 +171,13 @@ async function syncCash(db: any, since: string, start: string, map: Record<strin
   const gateways = new Map<string, number>();
   // deno-lint-ignore no-explicit-any
   const rows: any[] = [];
+  const touched = new Set<string>();   // months of the orders that changed
   let after: string | null = null, complete = false;
   for (let page = 0; page < 400; page++) {
     const d = await gql(TXNS, { q, after });
     for (const o of d.orders.nodes) {
       if (o.test) continue;
+      touched.add(cairoDay(o.createdAt).slice(0, 7));
       for (const t of o.transactions ?? []) {
         if (t.status !== 'SUCCESS' || !(IN_KINDS.has(t.kind) || OUT_KINDS.has(t.kind))) continue;
         const a = amt(t.amountSet);
@@ -193,7 +203,7 @@ async function syncCash(db: any, since: string, start: string, map: Record<strin
     const { error } = await db.from('hq_fin_cash').upsert(rows.slice(i, i + 500), { onConflict: 'source,ref' });
     if (error) throw error;
   }
-  return { rows: rows.length, since, complete, gateways: [...gateways.keys()].sort() };
+  return { rows: rows.length, since, complete, gateways: [...gateways.keys()].sort(), touched: [...touched] };
 }
 
 const VARIANTS = `query($after: String) {
@@ -231,6 +241,22 @@ function channelOf(src: string | null) {
   return 'other';
 }
 
+// One order's sales figures, after returns and edits. Net (gross - discounts - returns) = what the customer keeps.
+// deno-lint-ignore no-explicit-any
+function orderSales(o: any) {
+  const disc = amt(o.totalDiscountsSet), refShip = amt(o.totalRefundedShippingSet), refItems = Math.max(0, amt(o.totalRefundedSet) - refShip);
+  const placed = amt(o.subtotalPriceSet), now = amt(o.currentSubtotalPriceSet);   // after discounts, before shipping
+  const base = Math.max(placed, now);                                             // an edit can also add pieces
+  const returns = now > placed ? 0 : Math.max(placed - now, refItems);            // refItems is larger for a goodwill refund
+  // shipping still on the order (an edit can remove it): the current total less the pieces and any added tax
+  const shipNow = Math.max(0, amt(o.currentTotalPriceSet) - now - (o.taxesIncluded ? 0 : amt(o.currentTotalTaxSet)));
+  const shipping = refShip > 0 ? Math.min(shipNow, Math.max(0, amt(o.totalShippingPriceSet) - refShip)) : shipNow;
+  // a returned order came back after it shipped; pieces dropped before shipping are only an edit
+  const sent = o.fulfillments?.[0]?.createdAt;
+  const returned = refItems > 0 || (returns > 0 && !!sent && (o.refunds ?? []).some((r: { createdAt: string }) => r.createdAt > sent));
+  return { gross: base + disc, discounts: disc, returns, shipping, returned, units: o.currentSubtotalLineItemsQuantity || 0 };
+}
+
 type Tot = { orders: number; units: number; gross: number; discounts: number; returns_value: number; returned_orders: number; shipping_collected: number; cogs: number; cogs_missing_units: number };
 async function monthTotals(m: string, costs: Map<string, number>, missing: Map<string, number>) {
   const q = `created_at:>=${m}-01 created_at:<${addMonths(m, 1)}-01 test:false`;   // dates are read in the shop's time zone
@@ -243,14 +269,14 @@ async function monthTotals(m: string, costs: Map<string, number>, missing: Map<s
       if (o.test || o.cancelledAt) continue;
       const c = channelOf(o.sourceName);
       const t = by[c] ??= { orders: 0, units: 0, gross: 0, discounts: 0, returns_value: 0, returned_orders: 0, shipping_collected: 0, cogs: 0, cogs_missing_units: 0 };
-      const disc = amt(o.totalDiscountsSet), refunded = amt(o.totalRefundedSet), refShip = amt(o.totalRefundedShippingSet);
+      const s = orderSales(o);
       t.orders++;
-      t.units += o.subtotalLineItemsQuantity || 0;
-      t.gross += amt(o.subtotalPriceSet) + disc;        // subtotal is after discounts, before shipping
-      t.discounts += disc;
-      t.shipping_collected += Math.max(0, amt(o.totalShippingPriceSet) - refShip);
-      const itemsRefunded = Math.max(0, refunded - refShip);
-      if (itemsRefunded > 0) { t.returns_value += itemsRefunded; t.returned_orders++; }
+      t.units += s.units;
+      t.gross += s.gross;
+      t.discounts += s.discounts;
+      t.shipping_collected += s.shipping;
+      t.returns_value += s.returns;
+      if (s.returned) t.returned_orders++;
       for (const li of o.lineItems?.nodes ?? []) {
         const q = li.currentQuantity || 0;           // after refunds and removals: returned pieces go back to stock
         if (!q) continue;
@@ -311,6 +337,14 @@ Deno.serve(async (req) => {
     const allOrders = scopes.includes('read_all_orders');
     const cutoff = new Date(Date.now() - 60 * 86400_000);
     const out: { month: string; orders?: number; net?: number; cogs?: number; skipped?: string }[] = [];
+    // payments first: they also tell which older months had an order returned or cancelled since the last runs
+    const { data: accts } = await db.from('hq_fin_accounts').select('id');
+    // deno-lint-ignore no-explicit-any
+    const cash = await syncCash(db, cashSince, start, (cfg?.gateway_map ?? {}) as Record<string, string>, new Set((accts ?? []).map((a: any) => a.id)), stamp);
+    if (!back && body.cash !== 'all') {
+      const readable = (m: string) => allOrders || new Date(`${m}-01T00:00:00+02:00`) >= cutoff;
+      months = [...new Set([...months, ...cash.touched.filter((m) => m >= start && readable(m))])].sort();
+    }
     const costs = months.length ? await unitCosts() : new Map<string, number>();
     const missing = new Map<string, number>();   // products sold without a cost, for the hub to list
 
@@ -338,9 +372,6 @@ Deno.serve(async (req) => {
       out.push({ month: m, orders: rows.reduce((a, r) => a + r.orders, 0), net: r2(rows.reduce((a, r) => a + r.gross - r.discounts - r.returns_value, 0)), cogs: r2(rows.reduce((a, r) => a + r.cogs, 0)) });
     }
 
-    const { data: accts } = await db.from('hq_fin_accounts').select('id');
-    // deno-lint-ignore no-explicit-any
-    const cash = await syncCash(db, cashSince, start, (cfg?.gateway_map ?? {}) as Record<string, string>, new Set((accts ?? []).map((a: any) => a.id)), stamp);
     const pipe = await pipeline(start);
     const seenGw = [...new Set([...(Array.isArray(cfg?.gateways) ? cfg.gateways : []), ...cash.gateways])].sort();
 

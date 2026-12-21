@@ -25,4 +25,6 @@ Redeploy one with `supabase functions deploy <name>`; add `--no-verify-jwt` wher
 | ugc-discover | 4 | yes |
 | ugc-discover-meta | 4 | yes |
 
+`shopify-sales`: the code here is newer than live version 7 (returns, edited orders and late returns are counted correctly) until it is redeployed.
+
 Not saved: `tmp-reel-review`, `tmp-media-copy`, `tmp-reel-pipeline` (one-off helpers, to be removed).

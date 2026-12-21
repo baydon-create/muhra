@@ -29,7 +29,7 @@ const EXP_CATS = [
   { k: 'gateway', n: 'عمولات بوابات الدفع', g: 'ops' },
   { k: 'equipment', n: 'معدات وأجهزة', g: 'ops' },
   { k: 'transport', n: 'مواصلات ومشاوير', g: 'ops' },
-  { k: 'legal', n: 'محاسب وضرائب ورسوم حكومية', g: 'ops' },
+  { k: 'legal', n: 'محاسب ورسوم حكومية (من غير ضريبة الدخل)', g: 'ops' },
   { k: 'misc', n: 'متنوع', g: 'ops' }
 ];
 const ECM = Object.fromEntries(EXP_CATS.map(c => [c.k, c]));
@@ -50,7 +50,7 @@ const ymOf = d => String(d || '').slice(0, 7);
 const ymAdd = (ym, n) => { let y = +ym.slice(0, 4), m = +ym.slice(5) + n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + '-' + pad(m); };
 const ymName = ym => AR_MONTHS[+ym.slice(5) - 1] + ' ' + ym.slice(0, 4);
 /* Numbers typed with Arabic or Latin digits, with or without thousands separators. */
-const toNum = v => { const s = String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/[,،\s]/g, '').replace(/[^\d.\-]/g, ''); const n = parseFloat(s); return isFinite(n) ? n : 0; };
+const toNum = v => { const s = String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/[−–]/g, '-').replace(/[,،\s]/g, '').replace(/[^\d.\-]/g, ''); const n = parseFloat(s); return isFinite(n) ? n : 0; };
 const plain = n => Math.round(Number(n) || 0).toLocaleString('en-US');
 /* Money for screens: accounting style, a loss in brackets. */
 const finMoney = (n, cur = true) => { n = Math.round(Number(n) || 0); const s = Math.abs(n).toLocaleString('en-US'); return '<span class="money' + (n < 0 ? ' neg' : '') + '">' + (n < 0 ? '(' + s + ')' : s) + (cur ? '<small> ج.م</small>' : '') + '</span>'; };
@@ -76,15 +76,27 @@ const numInp = (id, val, ph) => '<input class="inp num" id="' + id + '" inputmod
 
 /* ───────── DATA ───────── */
 S.fin = { loaded: false, loading: null, missing: false, error: false, sales: [], exp: [], emps: [], pay: [], accts: [], cash: [], cashMissing: false, cfg: { tax_rate: 22.5, budgets: {} }, ym: today().slice(0, 7), period: 'm', grp: '', q: '' };
+/* Supabase returns at most 1000 rows per call, whatever limit is asked for: read long tables in pages.
+   build() must sort by something unique (id last), or rows could repeat or go missing between pages. */
+async function finPages(build) {
+  const out = [];
+  for (let from = 0; from < 100000; from += 1000) {
+    const { data, error } = await build().range(from, from + 999);
+    if (error) return { error };
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: out };
+}
 function loadFin(force) {
   if (S.fin.loading) return S.fin.loading;
   if (S.fin.loaded && !force) return Promise.resolve();
   S.fin.loading = (async () => {
     const r = await Promise.all([
-      sb.from('hq_fin_sales').select('*').order('month', { ascending: false }).limit(2000),
-      sb.from('hq_fin_expenses').select('*').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).limit(5000),
+      finPages(() => sb.from('hq_fin_sales').select('*').order('month', { ascending: false }).order('id')),
+      finPages(() => sb.from('hq_fin_expenses').select('*').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).order('id')),
       sb.from('hq_fin_employees').select('*').order('created_at'),
-      sb.from('hq_fin_payroll').select('*').order('period', { ascending: false }).limit(5000),
+      finPages(() => sb.from('hq_fin_payroll').select('*').order('period', { ascending: false }).order('id')),
       sb.from('hq_fin_settings').select('*').eq('id', 1).maybeSingle(),
       sb.from('hq_fin_accounts').select('*').order('sort'),
       typeof loadCash === 'function' ? loadCash() : Promise.resolve({ data: [] })
@@ -227,28 +239,29 @@ function bindFinBar(v, withPeriod) {
 
 /* ───────── PROFIT & LOSS ───────── */
 function plRows(c, p) {
-  const R = [], line = (k, l, a, b, ind) => R.push({ k, l, a, b, ind });
-  const catLines = g => EXP_CATS.filter(x => x.g === g && ((c.byCat[x.k] || 0) || (p.byCat[x.k] || 0))).forEach(x => line('line', x.n, -(c.byCat[x.k] || 0), -(p.byCat[x.k] || 0), 1));
+  const R = [], line = (k, l, a, b, ind) => R.push({ k, l, a, b, ind }),
+    cost = (k, l, a, b, ind) => R.push({ k, l, a: -a, b: -b, ind, cost: true });   // shown as a deduction; "up" means it grew
+  const catLines = g => EXP_CATS.filter(x => x.g === g && ((c.byCat[x.k] || 0) || (p.byCat[x.k] || 0))).forEach(x => cost('line', x.n, c.byCat[x.k] || 0, p.byCat[x.k] || 0, 1));
   line('sec', 'الإيرادات');
   line('line', 'إجمالي المبيعات', c.gross, p.gross);
-  line('line', 'الخصومات والكوبونات', -c.discounts, -p.discounts);
-  line('line', 'المرتجعات', -c.returns, -p.returns);
+  cost('line', 'الخصومات والكوبونات', c.discounts, p.discounts);
+  cost('line', 'المرتجعات والقطع الملغية', c.returns, p.returns);
   line('sub', 'صافي المبيعات', c.netSales, p.netSales);
   line('line', 'مصاريف شحن محصّلة من العملاء', c.shipping, p.shipping);
   line('total', 'إجمالي الإيرادات', c.revenue, p.revenue);
   line('sec', 'تكلفة البضاعة المباعة');
-  line('line', 'تكلفة القطع المباعة (تكلفة المنتج في Shopify × القطع)', -c.cogs, -p.cogs, 1);
-  line('sub', 'إجمالي تكلفة البضاعة', -c.cogs, -p.cogs);
+  cost('line', 'تكلفة القطع المباعة (تكلفة المنتج في Shopify × القطع)', c.cogs, p.cogs, 1);
+  cost('sub', 'إجمالي تكلفة البضاعة', c.cogs, p.cogs);
   line('total', 'مجمل الربح', c.gp, p.gp);
   line('sec', 'المصروفات التشغيلية');
-  ['fulfil', 'marketing'].forEach(g => { line('grp', FIN_GROUPS[g], -c.grp[g], -p.grp[g]); catLines(g); });
-  line('grp', 'المرتبات والأجور', -c.payroll, -p.payroll);
-  line('grp', FIN_GROUPS.ops, -c.grp.ops, -p.grp.ops); catLines('ops');
-  line('sub', 'إجمالي المصروفات التشغيلية', -c.opex, -p.opex);
+  ['fulfil', 'marketing'].forEach(g => { cost('grp', FIN_GROUPS[g], c.grp[g], p.grp[g]); catLines(g); });
+  cost('grp', 'المرتبات والأجور', c.payroll, p.payroll);
+  cost('grp', FIN_GROUPS.ops, c.grp.ops, p.grp.ops); catLines('ops');
+  cost('sub', 'إجمالي المصروفات التشغيلية', c.opex, p.opex);
   line('total', 'الربح التشغيلي', c.ebit, p.ebit);
-  line('line', 'ضريبة دخل تقديرية (' + c.taxRate + '% من الربح)', -c.tax, -p.tax);
+  cost('line', 'ضريبة دخل تقديرية (' + c.taxRate + '% من الربح)', c.tax, p.tax);
   line('grand', 'صافي الربح', c.net, p.net);
-  if (c.purchases || p.purchases) { line('sec', 'للعلم: ' + FIN_GROUPS.cogs); catLines('cogs'); line('memo', 'إجمالي الإنتاج والمشتريات (مش محسوب في الربح)', -c.purchases, -p.purchases); }
+  if (c.purchases || p.purchases) { line('sec', 'للعلم: ' + FIN_GROUPS.cogs); catLines('cogs'); cost('memo', 'إجمالي الإنتاج والمشتريات (مش محسوب في الربح)', c.purchases, p.purchases); }
   return R;
 }
 function costMissingNote(c) {
@@ -262,7 +275,7 @@ function plTable(c, p) {
   const pc = a => c.revenue ? fmtPct(a / c.revenue * 100) : '—';
   return '<div class="card fin-pl"><table class="tb pl"><caption class="sr">قائمة الدخل لفترة ' + esc(periodName(S.fin.ym, S.fin.period)) + '</caption><thead><tr><th scope="col">البند</th><th scope="col" class="n">الفترة دي</th><th scope="col" class="n">% من الإيراد</th><th scope="col" class="n hm">الفترة اللي قبل</th><th scope="col" class="n hm">التغيير</th></tr></thead><tbody>' +
     rows.map(r => r.k === 'sec' ? '<tr class="sec"><th colspan="5" scope="rowgroup">' + r.l + '</th></tr>' :
-      '<tr class="' + r.k + (r.ind ? ' ind' : '') + '"><th scope="row">' + esc(r.l) + '</th><td class="n">' + finMoney(r.a, false) + '</td><td class="n pc">' + pc(Math.abs(r.a)) + '</td><td class="n hm">' + finMoney(r.b, false) + '</td><td class="n hm">' + delta(r.a, r.b, true) + '</td></tr>').join('') +
+      '<tr class="' + r.k + (r.ind ? ' ind' : '') + '"><th scope="row">' + esc(r.l) + '</th><td class="n">' + finMoney(r.a, false) + '</td><td class="n pc">' + pc(Math.abs(r.a)) + '</td><td class="n hm">' + finMoney(r.b, false) + '</td><td class="n hm">' + (r.cost ? delta(-r.a, -r.b, false) : delta(r.a, r.b)) + '</td></tr>').join('') +
     '</tbody></table><div class="muted small fin-note">المبالغ بالجنيه المصري. الأرقام بين قوسين خصم أو خسارة. المرتبات بتتحسب من صفحة المرتبات تلقائي. تكلفة البضاعة من خانة «Cost per item» لكل منتج في Shopify؛ مصاريف الإنتاج والقماش بتدخل المخزون ومش بتتخصم تاني.</div>' + costMissingNote(c) + '</div>';
 }
 function finTrend(endYm) {
@@ -296,6 +309,7 @@ function finChecks(c) {
   if (c.payroll) { const pr = c.payroll / c.revenue * 100; add(pr <= 20 ? 'ok' : pr <= 30 ? 'warn' : 'bad', 'المرتبات ' + fmtPct(pr) + ' من الإيراد', 'الهدف أقل من 20%.'); }
   const cm = (c.revenue - c.cogs - c.grp.fulfil - c.grp.marketing) / c.revenue, fixed = c.payroll + c.grp.ops;
   if (cm > 0 && fixed > 0) { const be = fixed / cm; add(c.revenue >= be ? 'ok' : 'bad', 'نقطة التعادل ' + plain(be) + ' ج.م', 'الإيراد اللي يغطي المرتبات والمصاريف الثابتة بهامش المساهمة الحالي (' + fmtPct(cm * 100) + ').'); }
+  else if (cm <= 0) add('bad', 'مفيش نقطة تعادل بالأرقام دي', 'البضاعة والشحن والتسويق بياكلوا الإيراد كله (هامش المساهمة ' + fmtPct(cm * 100) + ')، فزيادة المبيعات لوحدها مش هتغطي المصاريف الثابتة. راجع السعر أو صرف الإعلانات.');
   return '<div class="card pad fin-checks"><div class="fh">' + ic('target') + ' <b>صحة البيزنس</b></div><ul>' + out.join('') + '</ul></div>';
 }
 function channelMix(c) {
@@ -346,7 +360,7 @@ function openSales(ym) {
     ? '<div class="card pad chbox shopbox"><div class="row"><b class="grow">' + ic('bag') + ' من Shopify (تلقائي)</b><span class="muted small">' + (S.fin.cfg.shopify_synced_at ? fmtTime(S.fin.cfg.shopify_synced_at) : '') + '</span></div>' +
       '<div class="tscroll"><table class="pl shopt"><thead><tr><th>القناة</th><th>أوردرات</th><th>إجمالي</th><th>خصومات</th><th>مرتجعات</th><th>شحن</th><th>تكلفة البضاعة</th></tr></thead><tbody>' +
       shop.map(r => '<tr><td>' + esc(CHANNELS[r.channel] || r.channel) + '</td><td>' + (+r.orders || 0) + '</td><td>' + plain(+r.gross || 0) + '</td><td>' + plain(+r.discounts || 0) + '</td><td>' + plain(+r.returns_value || 0) + '</td><td>' + plain(+r.shipping_collected || 0) + '</td><td>' + plain(+r.cogs || 0) + (+r.cogs_missing_units ? ' <span class="badc" title="قطع من غير تكلفة">(' + r.cogs_missing_units + ' ناقص)</span>' : '') + '</td></tr>').join('') +
-      '</tbody></table></div><div class="muted small">بتتحدث كل ساعة. الإلغاءات مش محسوبة، والمرتجعات بتتحسب على شهر الأوردر.</div></div>'
+      '</tbody></table></div><div class="muted small">بتتحدث كل ساعة. الأوردرات الملغية مش محسوبة. المرتجعات، ومعاها القطع اللي اتشالت من الأوردر، بتتحسب على شهر الأوردر.</div></div>'
     : '<div class="alert info">' + ic('alert') + ' مفيش أوردرات Shopify متزامنة للشهر ده. دوس "زامن دلوقتي" في صفحة القائمة.</div>';
   sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">مبيعات ' + esc(ymName(ym)) + '</b></div><div class="sb">' + shopBox +
     '<div class="sectitle">مبيعات برة Shopify</div><p class="muted small">المعارض والجملة والبيع المباشر اللي مااتسجلش على Shopify. متكررش أرقام Shopify هنا. سيب الخانة فاضية لو مفيش.</p>' +
@@ -407,7 +421,7 @@ function viewExpenses(v) {
   const byCat = {}; list.forEach(e => { const k = ECM[e.category] ? e.category : 'misc'; byCat[k] = (byCat[k] || 0) + (+e.amount || 0); });
   const top = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
   const recurring = list.filter(e => e.recurring), prevRec = prevList.filter(e => e.recurring);
-  const notCopied = prevRec.filter(e => !list.some(x => x.recurring && x.category === e.category && (x.vendor || '') === (e.vendor || '')));
+  const notCopied = (left => prevRec.filter(e => { const i = left.findIndex(x => x.category === e.category && (x.vendor || '') === (e.vendor || '')); if (i < 0) return true; left.splice(i, 1); return false; }))(recurring.slice());   // one for one: two rents need two copies
   const qq = f.q.trim().toLowerCase();
   const shown = list.filter(e => (!f.grp || (ECM[e.category] || ECM.misc).g === f.grp) && (!qq || [e.vendor, e.note, (ECM[e.category] || {}).n].join(' ').toLowerCase().includes(qq)));
   const budgetTotal = Object.values(budgets).reduce((a, n) => a + (+n || 0), 0);
@@ -583,7 +597,7 @@ function viewPayroll(v) {
   const f = S.fin, ym = f.ym, period = ym + '-01';
   const rows = f.pay.filter(p => ymOf(p.period) === ym);
   const emp = Object.fromEntries(f.emps.map(e => [e.id, e]));
-  const missing = f.emps.filter(e => e.active && !rows.some(r => r.employee_id === e.id));
+  const missing = f.emps.filter(e => e.active && (!e.start_date || ymOf(e.start_date) <= ym) && !rows.some(r => r.employee_id === e.id));   // not before they joined
   const calcs = rows.map(r => ({ r, c: payCalc(r) }));
   const cost = calcs.reduce((a, x) => a + x.c.cost, 0), net = calcs.reduce((a, x) => a + x.c.net, 0);
   const paid = calcs.filter(x => x.r.status === 'paid').reduce((a, x) => a + x.c.net, 0);
@@ -729,7 +743,7 @@ function openPayLine(id) {
   const sales = finCalc([ym]).netSales;
   const read = () => {
     if (!locked) parts = plan.map((c, i) => partCalc(c, sales, QTY_T[c.t] ? toNum(($('#pq_' + i) || {}).value) : 0));
-    return Object.assign(partsTotals(parts), Object.fromEntries(X.map(([k]) => [k, Math.max(0, toNum($('#p_' + k).value))])));
+    return Object.assign(partsTotals(parts), locked ? { allowances: +r.allowances || 0 } : {}, Object.fromEntries(X.map(([k]) => [k, Math.min(k === 'absence_days' ? 31 : Infinity, Math.max(0, toNum($('#p_' + k).value)))])));
   };
   const draw = () => {
     const d = read(), c = payCalc(d);
@@ -740,9 +754,10 @@ function openPayLine(id) {
   $('#pSave').onclick = async () => {
     const d = Object.assign(read(), { parts, status: $('#pSt').value, method: $('#pMeth').value || null, note: $('#pNote').value.trim() || null, updated_at: new Date().toISOString() });
     if (locked) { delete d.base; delete d.commission; delete d.allowances; delete d.parts; }
-    d.absence_days = Math.min(31, d.absence_days);
     if (d.status === 'paid' && !r.paid_on) d.paid_on = today();
     if (d.status !== 'paid') d.paid_on = null;
+    // the cash row follows account_id first, so a new payment method has to move the account too
+    if (d.method && d.method !== r.method && S.fin.accts.length && accOf(methodAcc(d.method))) d.account_id = methodAcc(d.method);
     $('#pSave').disabled = true;
     if (await finSave(sb.from('hq_fin_payroll').update(d).eq('id', r.id), 'تم الحفظ')) closeSheet(); else $('#pSave').disabled = false;
   };

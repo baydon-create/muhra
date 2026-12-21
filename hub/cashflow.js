@@ -45,7 +45,7 @@ const dayBefore = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDat
 async function loadCash() {
   const out = [];
   for (let from = 0; from < 100000; from += 1000) {
-    const { data, error } = await sb.from('hq_fin_cash').select('*').order('txn_date', { ascending: false }).order('created_at', { ascending: false }).range(from, from + 999);
+    const { data, error } = await sb.from('hq_fin_cash').select('*').order('txn_date', { ascending: false }).order('created_at', { ascending: false }).order('id').range(from, from + 999);
     if (error) return { error };
     out.push(...(data || []));
     if (!data || data.length < 1000) break;
@@ -147,7 +147,9 @@ function viewCashflow(v) {
 
 function runway(c) {
   // average operating + investing cash burn over the last 3 full months (or what exists since the books start)
-  const end = ymAdd(thisYm(), -1), ms = [ymAdd(end, -2), ymAdd(end, -1), end].filter(m => m >= finStart());
+  // a month the balances started part-way through is not a full month
+  const first = (S.fin.accts || []).map(a => String(a.opening_date || '')).sort()[0] || '';
+  const end = ymAdd(thisYm(), -1), ms = [ymAdd(end, -2), ymAdd(end, -1), end].filter(m => m >= finStart() && m + '-01' >= first);
   if (!ms.length) return { label: 'المتوسط الشهري', value: '—', sub: 'محتاج شهر كامل على الأقل', cls: 'txt' };
   const tot = ms.reduce((s, m) => { const x = cashCalc([m]); return s + x.opNet + x.invNet; }, 0) / ms.length;
   if (tot >= 0) return { label: 'المتوسط الشهري', value: finMoney(tot), sub: 'التشغيل بيجيب كاش (آخر ' + ms.length + (ms.length === 1 ? ' شهر)' : ' شهور)'), cls: 'pos' };
@@ -251,18 +253,22 @@ function profitVsCash(months, c) {
   const set = new Set(c.months);
   const paidCogs = Object.entries(c.op.cats).filter(([k]) => (ECM[k] || ECM.misc).g === 'cogs').reduce((s, [, n]) => s - n, 0);
   const payPaid = -(c.op.payroll + c.op.advance), taxPaid = -c.op.tax;
+  const otherPaid = Object.values(c.op.cats).reduce((s, n) => s - n, 0) - paidCogs - c.invNet;
+  const late = (S.fin.accts || []).map(a => String(a.opening_date || '')).filter(d => d > c.from && d <= c.to).sort()[0];
   const rows = [
     ['المبيعات', pl.revenue, c.receipts + c.op.refund, 'المسجل مبيعات (بعد الخصم والمرتجع) مقابل اللي اتحصّل فعلًا. الفرق غالبًا COD لسه عند شركة الشحن أو أوردرات متعلّمش عليها مدفوعة.'],
     ['البضاعة', -pl.cogs, -paidCogs, 'تكلفة القطع اللي اتباعت مقابل اللي اتدفع في خامات وورشة وبضاعة. لو المدفوع أكبر، الفرق راكد في المخزن.'],
     ['المرتبات', -pl.payroll, -payPaid, 'المستحق عن الفترة مقابل المصروف فعلًا (مع السلف). مرتبات لسه متصرفتش بتبان هنا.'],
-    ['الضرائب', -pl.tax, -taxPaid, 'الضريبة التقديرية مقابل المدفوع فعلًا.']
+    ['المصروفات التانية', -(pl.opex - pl.payroll), -otherPaid, 'الشحن والتسويق والتشغيل والمعدات. الفرق بيظهر لو مصروف اتسجل بتاريخ قبل بداية رصيد حسابه.'],
+    ['الضرائب', -pl.tax, -taxPaid, 'الضريبة التقديرية مقابل المدفوع فعلًا.'],
+    ['إيرادات ومنصرفات تانية', 0, c.op.other_income + c.op.other_out, 'حركات كاش يدوي مش داخلة في قائمة الأرباح والخسائر.']
   ].filter(r => r[1] || r[2]);
   if (!set.size || !(pl.any || c.rows.length)) return '';
   return '<div class="card pad pvc"><div class="fh">' + ic('target') + ' <b>الربح مقابل الكاش</b></div>' +
     '<div class="tscroll"><table class="pl pvt"><thead><tr><th scope="col"></th><th scope="col" class="n">في الدفاتر</th><th scope="col" class="n">كاش فعلي</th><th scope="col" class="n">الفرق</th></tr></thead><tbody>' +
     rows.map(r => '<tr><th scope="row">' + r[0] + '<div class="muted small">' + r[3] + '</div></th><td class="n">' + finMoney(r[1], false) + '</td><td class="n">' + finMoney(r[2], false) + '</td><td class="n">' + finMoney(r[2] - r[1], false) + '</td></tr>').join('') +
     '<tr class="total"><th scope="row">صافي الربح ↔ صافي التشغيل والاستثمار</th><td class="n">' + finMoney(pl.net, false) + '</td><td class="n">' + finMoney(c.opNet + c.invNet, false) + '</td><td class="n">' + finMoney(c.opNet + c.invNet - pl.net, false) + '</td></tr>' +
-    '</tbody></table></div></div>';
+    '</tbody></table></div>' + (late ? '<p class="muted small">أرصدة الحسابات بدأت ' + esc(fmtDay(late)) + '، فالكاش هنا من اليوم ده بس، والدفاتر للفترة كلها.</p>' : '') + '</div>';
 }
 
 function cashRows(c, p) {
@@ -393,7 +399,7 @@ function openCashMove(id, pre) {
     else body =
       '<p class="muted small">عدّيت الفلوس أو شفت رصيد البنك؟ اكتب الرصيد الفعلي، والفرق بيتسجل تسوية عشان الأرصدة تفضل مظبوطة.</p>' +
       '<div class="g2"><div><label class="lb" for="mAcc">الحساب</label><select class="inp" id="mAcc">' + accOptions(pre.account_id) + '</select></div><div><label class="lb" for="mDate">في يوم</label><input class="inp" type="date" id="mDate" value="' + esc(pre.txn_date) + '" max="' + today() + '" min="' + finStart() + '-01"></div></div>' +
-      (id ? '<label class="lb" for="mAmt">مبلغ التسوية (+ زيادة، − عجز)</label><input class="inp num big" id="mAmt" dir="ltr" inputmode="decimal" value="' + esc(pre.amount) + '">'
+      (id ? '<label class="lb" for="mAmt">مبلغ التسوية (+ زيادة، − عجز)</label><input class="inp num big" id="mAmt" dir="ltr" inputmode="text" value="' + esc(pre.amount) + '">'
         : '<label class="lb" for="mReal">الرصيد الفعلي (ج.م)</label><input class="inp num big" id="mReal" inputmode="decimal" dir="ltr" autocomplete="off" placeholder="0"><div class="muted small" id="mBook" aria-live="polite"></div>');
     sheet('<div class="sh"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button><b class="grow">' + (id ? 'تعديل حركة' : 'حركة فلوس جديدة') + '</b></div><div class="sb">' +
       (id ? '' : '<div class="seg" role="radiogroup" aria-label="نوع الحركة" style="margin-bottom:6px">' + Object.entries(T).map(([k, n]) => '<button role="radio" aria-checked="' + (type === k) + '" class="' + (type === k ? 'on' : '') + '" data-mt="' + k + '">' + n + '</button>').join('') + '</div>') +
@@ -416,6 +422,8 @@ function openCashMove(id, pre) {
     const acc = $('#mAcc').value, date = $('#mDate').value || today(), note = $('#mNote').value.trim() || null, now = new Date().toISOString();
     if (!acc) return err('اختار الحساب');
     if (date < finStart() + '-01') return err('التاريخ قبل بداية الدفاتر');
+    const early = [acc, type === 'transfer' ? $('#mTo').value : ''].map(accOf).find(a => a && date < String(a.opening_date || ''));
+    if (early) return err('رصيد «' + early.name + '» بادئ من ' + early.opening_date + '، والحركة قبل كده مش هتتحسب. غيّر التاريخ، أو تاريخ بداية الحساب من «الحسابات والأرصدة».');
     const btn = $('#mSave'); btn.disabled = true;
     let ok = false;
     if (type === 'transfer') {
