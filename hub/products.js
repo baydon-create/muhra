@@ -115,7 +115,7 @@ function openProduct(id) {
     (cs.length ? '<div class="list">' + cs.map(i => ccard(i)).join('') + '</div>' : '<div class="muted small">مفيش محتوى لسه</div>') +
     '<div class="sectitle">المهام <span class="muted small">' + ts.length + '</span></div>' +
     (ts.length ? '<div class="list">' + ts.map(t => taskCard(t, { compact: true })).join('') + '</div>' : '<div class="muted small">مفيش مهام لسه</div>') +
-    '</div><div class="sf"><button class="btn pri" id="pNewC">+ محتوى للمنتج ده</button>' + (isAdmin() ? '<button class="btn" id="pNewT">+ مهمة للمنتج ده</button>' : '') + '</div>', { wide: true });
+    '</div><div class="sf"><button class="btn pri" id="pNewC">+ محتوى للمنتج ده</button>' + (isAdmin() ? '<button class="btn" id="pNewT">+ مهمة للمنتج ده</button>' : '') + '</div>', { panel: true });
   $('#x').onclick = closeSheet;
   const sel = new Set();
   const pick = () => [...sel].sort((a, b) => a - b).map(i => prodImageFile(p, imgs[i], i));

@@ -49,7 +49,7 @@ function taskCard(t, opts = {}) {
     '<div class="t" dir="auto">' + esc(t.title) + '</div>' +
     (!opts.compact && t.description ? '<div class="muted small clamp2" dir="auto">' + esc(t.description) + '</div>' : '') + '</div>' +
     '<span class="pill ' + (PRIO_CLS[t.priority] || '') + '">' + (PRIO_AR[t.priority] || t.priority || '') + '</span></div>' +
-    '<div class="meta" style="margin-top:7px"><span class="pill ' + STAT_CLS[t.status] + '">' + statusAr(t.status) + '</span>' +
+    '<div class="meta" style="margin-top:7px">' + (opts.board ? '' : '<span class="pill ' + STAT_CLS[t.status] + '">' + statusAr(t.status) + '</span>') +
     (t.deadline ? '<span class="pill ' + (isOD(t) ? 'late' : '') + '">' + (isOD(t) ? ic('alert') : ic('cal')) + fmtShort(t.deadline) + '</span>' : '') +
     (content ? '<span class="pill">' + ic('film') + ' ' + esc(content.title.slice(0, 24)) + '</span>' : '') +
     ((t.product_ids || []).length ? '<span class="pill">' + ic('bag') + ' ' + esc(((prod(t.product_ids[0]) || {}).title || 'منتج').slice(0, 22)) + (t.product_ids.length > 1 ? ' +' + (t.product_ids.length - 1) : '') + '</span>' : '') +
@@ -72,15 +72,19 @@ function viewTasks(v) {
     (!f.mine || assigneesOf(t).includes(me)) &&
     (!f.quick || (f.quick === 'urgent' ? t.priority === 'Urgent' && t.status !== 'Done' : f.quick === 'late' ? isOD(t) : f.quick === 'done' ? t.status === 'Done' : true)));
   list = list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (a.status === 'Done') - (b.status === 'Done') || String(a.deadline || '9999').localeCompare(String(b.deadline || '9999')));
-  v.innerHTML = '<h1 class="ptitle">المهام</h1><div class="kpis k4">' + k.map(([key, l, n]) => '<button class="card kpi kbtn' + ((key === 'mine' && f.mine) || f.quick === key ? ' on' : '') + '" data-q="' + key + '"><div class="v' + (key === 'late' && n ? ' bad' : '') + '">' + n + '</div><div class="l">' + l + '</div></button>').join('') + '</div>' +
-    '<div class="chips" style="margin-top:12px">' + ['All', ...STAT].map(s => '<button class="chip' + (f.status === s ? ' on' : '') + (STAT_CLS[s] ? ' ' + STAT_CLS[s] : '') + '" data-st="' + s + '">' + (STAT_CLS[s] ? '<i class="sdot"></i>' : '') + (s === 'All' ? 'الكل' : statusAr(s)) + ' <span class="c">' + (s === 'All' ? S.tasks.length : S.tasks.filter(t => t.status === s).length) + '</span></button>').join('') + '</div>' +
-    '<div class="toolbar"><select class="mini" id="tMember"><option value="All">كل الفريق</option>' + S.team.concat(S.suspended).map(m => '<option value="' + esc(m.id) + '"' + (f.member === m.id ? ' selected' : '') + '>' + esc(m.name) + (m.active ? '' : ' (موقوف)') + '</option>').join('') + '</select>' +
-    (isAdmin() ? '<button class="btn sm pri" id="tNew">+ مهمة جديدة</button>' : '') + '<span class="muted small" style="margin-inline-start:auto">' + list.length + ' مهمة</span></div>' +
-    (list.length ? '<div class="list">' + list.map(t => taskCard(t)).join('') + '</div>' : '<div class="empty">مفيش مهام هنا</div>');
+  // wide screens: a column per status. The list stays for phones, for a single status, and for whoever prefers it.
+  const wide = window.innerWidth >= 1000, board = wide && f.view !== 'list' && f.status === 'All' && f.quick !== 'done', CAP = 20;
+  const boardHtml = () => '<div class="kanban tasks">' + STAT.map(s => { const col = list.filter(t => t.status === s); return '<section class="kcol ' + STAT_CLS[s] + '" style="--c:var(--tst)"><h3><span>' + statusAr(s) + '</span><span class="kn">' + col.length + '</span></h3><div class="kbody">' +
+    (col.slice(0, CAP).map(t => taskCard(t, { board: true })).join('') || '<div class="kempty">لا يوجد</div>') + (col.length > CAP ? '<button class="kmore" data-st="' + s + '">باقي ' + (col.length - CAP) + ' في القائمة</button>' : '') + '</div></section>'; }).join('') + '</div>';
+  v.innerHTML = '<div class="kpis k4">' + k.map(([key, l, n]) => '<button class="card kpi kbtn' + ((key === 'mine' && f.mine) || f.quick === key ? ' on' : '') + '" data-q="' + key + '"><div class="v' + (key === 'late' && n ? ' bad' : '') + '">' + n + '</div><div class="l">' + l + '</div></button>').join('') + '</div>' +
+    (board ? '' : '<div class="chips" style="margin-top:14px;padding-bottom:0">' + ['All', ...STAT].map(s => '<button class="chip' + (f.status === s ? ' on' : '') + (STAT_CLS[s] ? ' ' + STAT_CLS[s] : '') + '" data-st="' + s + '">' + (STAT_CLS[s] ? '<i class="sdot"></i>' : '') + (s === 'All' ? 'الكل' : statusAr(s)) + ' <span class="c">' + (s === 'All' ? S.tasks.length : S.tasks.filter(t => t.status === s).length) + '</span></button>').join('') + '</div>') +
+    '<div class="toolbar" style="margin-top:14px">' + (wide ? '<div class="seg"><button class="' + (board ? 'on' : '') + '" data-tview="board">' + ic('board') + 'لوحة</button><button class="' + (board ? '' : 'on') + '" data-tview="list">' + ic('list') + 'قائمة</button></div>' : '') + '<select class="mini" id="tMember" aria-label="العضو"><option value="All">كل الفريق</option>' + S.team.concat(S.suspended).map(m => '<option value="' + esc(m.id) + '"' + (f.member === m.id ? ' selected' : '') + '>' + esc(m.name) + (m.active ? '' : ' (موقوف)') + '</option>').join('') + '</select>' +
+    '<span class="muted small" style="margin-inline-start:auto">' + list.length + ' مهمة</span></div>' +
+    (board ? boardHtml() : list.length ? '<div class="list">' + list.map(t => taskCard(t)).join('') + '</div>' : '<div class="empty">مفيش مهام هنا</div>');
   $$('[data-q]', v).forEach(b => b.onclick = () => { const q = b.dataset.q; if (q === 'mine') { f.mine = !f.mine; f.quick = null; } else { f.quick = f.quick === q ? null : q; f.mine = false; } renderAll(); });
   $$('[data-st]', v).forEach(b => b.onclick = () => { f.status = b.dataset.st; renderAll(); });
+  $$('[data-tview]', v).forEach(b => b.onclick = () => { f.view = b.dataset.tview; if (f.view === 'board') { f.status = 'All'; if (f.quick === 'done') f.quick = null; } lsS('hq.taskView', f.view); renderAll(); });
   $('#tMember', v).onchange = e => { f.member = e.target.value; renderAll(); };
-  const tn = $('#tNew', v); if (tn) tn.onclick = () => newTask();
 }
 
 /* ───────── TASKS: create / update ───────── */
@@ -210,7 +214,7 @@ function renderTaskSheet(t) {
   }
   const root = sheet('<div class="sh"><button class="btn ghost sm" id="x">' + ic('x') + '</button><span class="pill ' + STAT_CLS[t.status] + '">' + statusAr(t.status) + '</span><span class="grow"></span>' +
     (admin ? '<button class="btn ghost sm" id="tPin" title="تثبيت">' + (t.pinned ? 'مثبتة' : ic('pin')) + '</button><button class="btn ghost sm" id="tEdit">تعديل</button><button class="btn ghost sm" id="tDel">' + ic('trash') + '</button>' : '') +
-    '<button class="btn ghost sm" id="tCopy">' + ic('link') + '</button></div><div class="sb">' + body + '</div>');
+    '<button class="btn ghost sm" id="tCopy">' + ic('link') + '</button></div><div class="sb">' + body + '</div>', { panel: true });
   bindTaskSheet(t, root);
 }
 function composer(key, ph) {
@@ -369,7 +373,7 @@ function openSubThread(taskId, subId) {
       ((c.author === me || admin) ? '<div class="row" style="gap:6px;margin-top:4px">' + (c.author === me ? '<button class="linkbtn" data-sedit="' + c.id + '">تعديل</button>' : '') + '<button class="linkbtn bad" data-sdel="' + c.id + '">حذف</button></div>' : '') + '</div></div>').join('')
       : '<div class="empty">' + (admin ? 'اكتب أول تقييم للمهمة الفرعية دي' : 'مستني تقييم المدير') + '</div>') +
     (can ? '<div class="muted small" style="margin-top:10px">' + (admin ? 'هتنشر كتقييم' : 'هتنشر كرد') + '</div><div class="composer"><button class="btn ghost sm" id="sAtt">' + ic('clip') + '</button><button class="btn ghost sm" id="sRec">' + ic('mic') + '</button><textarea class="inp" id="sText" dir="auto" rows="1" placeholder="' + (admin ? 'اكتب تقييمك…' : 'اكتب ردك…') + '"></textarea><button class="btn pri" id="sSend">إرسال</button></div>' : '<div class="alert warn">للقراءة فقط — المدير والمسؤول بس يقدروا يعلقوا</div>') +
-    '</div>', { onClose: () => { S._subOpen = false; openTask(taskId); } });
+    '</div>', { panel: true, onClose: () => { S._subOpen = false; openTask(taskId); } });
   $('#back').onclick = () => { S._subOpen = false; openTask(taskId); };
   const save = async comments => {
     const cur = S.tasks.find(x => x.id === taskId);
@@ -404,10 +408,8 @@ function briefMini(b) {
 function viewBriefs(v) {
   const me = S.me.id;
   if (S.routeArg) setTimeout(() => { const el = document.getElementById('brief-' + S.routeArg); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('flash'); } }, 80);
-  v.innerHTML = '<h1 class="ptitle">البريفات</h1><div class="muted small" style="margin:-6px 2px 12px">تعليمات صاحبة البراند والإدارة للفريق</div>' +
-    (canBrief() ? '<button class="btn pri" id="bNew" style="margin-bottom:12px">+ بريف جديد</button>' : '') +
-    (S.briefs.length ? S.briefs.map(b => briefCard(b)).join('') : '<div class="empty">مفيش بريفات لسه</div>');
-  const bn = $('#bNew', v); if (bn) bn.onclick = () => newBrief();
+  v.innerHTML = '<div class="briefs">' +
+    (S.briefs.length ? S.briefs.map(b => briefCard(b)).join('') : '<div class="empty">مفيش بريفات لسه</div>') + '</div>';
   bindBriefs(v);
 }
 function briefCard(b) {

@@ -130,7 +130,7 @@ const inPeriod = (i, days) => !days || i.stage !== 'posted' || dayDiff(postedDay
 
 function pcard(it) {
   const sub = SUBSTATE[it.stage] && it.stage !== 'posted' ? '<span class="stage-tag" style="--c:var(--s-' + it.stage + ')">' + SUBSTATE[it.stage] + '</span>' : '';
-  return '<div class="card ccard compact pcard" data-open="' + it.id + '" tabindex="0"><div class="grow"><div class="t" dir="auto">' + esc(it.title) + '</div><div class="meta">' + sub +
+  return '<div class="card ccard compact pcard" data-open="' + it.id + '" tabindex="0">' + (itemImg(it) ? itemThumb(it) : '') + '<div class="grow"><div class="t" dir="auto">' + esc(it.title) + '</div><div class="meta">' + sub +
     '<span class="pill">' + typeIc(it.type, 13) + ' ' + (TYPES[it.type] || '') + '</span>' + cardFlags(it) + dueInfo(it) +
     (it.changes_note && it.stage === 'edit' ? '<span class="pill late">تعديلات</span>' : '') + '</div></div>' + (it.owner ? av(it.owner) : '') + '</div>';
 }
@@ -143,7 +143,8 @@ function viewPipeline(v) {
     (!f.priv || (f.priv === 'private' ? i.private : !i.private)));
   const posted = pool.filter(i => i.stage === 'posted' && inPeriod(i, f.period || 30));
   const working = pool.filter(i => !['posted'].includes(i.stage));
-  let html = '<div class="pipe-rule">' + ic('lock', 15) + '<span><b>كل خطوة بتخلص كلها قبل اللي بعدها.</b> الخطوة اللي اتقفلت مبتتعدلش غير بـ«تعديل» متسجل، ومن غير ما نضيف حاجة جديدة.</span></div>';
+  let html = '';
+  const rule = '<div class="pipe-rule">' + ic('lock', 15) + '<span><b>كل خطوة بتخلص كلها قبل اللي بعدها.</b> الخطوة اللي اتقفلت مبتتعدلش غير بـ«تعديل» متسجل، ومن غير ما نضيف حاجة جديدة.</span></div>';
   html += '<div class="toolbar ptool">' +
     (wide ? '<div class="seg" role="tablist"><button class="' + (view === 'board' ? 'on' : '') + '" data-view="board">' + ic('board') + 'لوحة</button><button class="' + (view === 'list' ? 'on' : '') + '" data-view="list">' + ic('tasks') + 'قائمة</button></div>' : '') +
     '<div class="seg"><button class="' + (f.mine ? '' : 'on') + '" data-mine="0">الكل</button><button class="' + (f.mine ? 'on' : '') + '" data-mine="1">شغلي</button></div>' +
@@ -153,12 +154,12 @@ function viewPipeline(v) {
     (S.studio.ok ? '<span class="grow"></span><button class="btn ghost sm" id="fGuide">' + ic('eye', 15) + ' دليل من غير وش</button><button class="btn ghost sm" id="stuMem">' + ic('key', 15) + ' مين يشوف الخاص</button>' : '') + '</div>';
 
   if (view === 'board') {
-    html += '<div class="kanban fit pipe">' + PIPE_COLS.map(c => {
+    html += '<div class="kanban fit">' + PIPE_COLS.map(c => {
       const col = pool.filter(i => c.st.includes(i.stage)).sort((a, b) => (a.publish_date || a.due_date || '9999').localeCompare(b.publish_date || b.due_date || '9999'));
       return '<section class="kcol" style="--c:var(--s-' + c.c + ')"><h3><span>' + c.n + '</span><span class="kn">' + col.length + '</span></h3><div class="kbody">' +
         (col.map(pcard).join('') || '<div class="kempty">لا يوجد</div>') + '</div></section>';
     }).join('') + '</div>';
-    html += '<button class="postedbar" data-golist="posted">' + ic('ads') + '<span>منشور</span><b>' + posted.length + '</b><span class="muted">في آخر ' + (f.period || 30) + ' يوم</span><span class="grow"></span><span class="seeall">عرض في القائمة ←</span></button>';
+    html += '<button class="postedbar" data-golist="posted">' + ic('ads') + '<span>منشور</span><b>' + posted.length + '</b><span class="muted">في آخر ' + (f.period || 30) + ' يوم</span><span class="grow"></span><span class="seeall">عرض في القائمة</span></button>';
   } else {
     const tab = PIPE_TABS.find(t => t.k === f.lstage) || PIPE_TABS[0];
     const count = t => pool.filter(i => (!t.st || t.st.includes(i.stage)) && inPeriod(i, f.period)).length;
@@ -178,7 +179,7 @@ function viewPipeline(v) {
     } else html += '<div class="list">' + rows.map(i => ccard(i)).join('') + '</div>';
     if (total > rows.length) html += '<button class="btn more" id="moreRows">عرض المزيد · ' + (total - rows.length) + ' باقي</button>';
   }
-  v.innerHTML = html;
+  v.innerHTML = html + rule;
   v.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { f.view = b.dataset.view; lsS('hq.boardView', f.view); renderAll(); });
   v.querySelectorAll('[data-mine]').forEach(b => b.onclick = () => { f.mine = b.dataset.mine === '1'; f.limit = 50; renderAll(); });
   v.querySelectorAll('[data-lstage]').forEach(b => b.onclick = () => { f.lstage = b.dataset.lstage; f.limit = 50; if (f.lstage === 'posted') { f.sort = 'date'; f.dir = -1; } else if (f.sort === 'date') f.dir = 1; renderAll(); });
@@ -411,7 +412,7 @@ function renderSheet(it) {
     return '<button type="button" role="tab" aria-selected="' + (s.k === view) + '" class="' + st + (s.k === view ? ' on' : '') + '" data-vstep="' + s.k + '"><span class="pn">' + (st === 'done' ? ic('lock', 12) : i + 1) + '</span><span>' + s.n + '</span></button>';
   }).join('') + '</div>';
   const sc = $('#sheetRoot .sb'), top = sc && S._sheetScroll === it.id ? sc.scrollTop : 0;
-  root.innerHTML = '<div class="overlay" id="ov"><div class="sheet"><div class="sh">' + stageTag(it.stage) + (it.private ? '<span class="pill stu-priv">' + ic('key', 13) + ' خاص</span>' : '') + (it.faceless ? '<span class="pill">' + ic('eye', 13) + ' من غير وش</span>' : '') + '<span class="grow"></span>' +
+  root.innerHTML = '<div class="' + overlayCls('panel') + '" id="ov"><div class="sheet"><div class="sh">' + stageTag(it.stage) + (it.private ? '<span class="pill stu-priv">' + ic('key', 13) + ' خاص</span>' : '') + (it.faceless ? '<span class="pill">' + ic('eye', 13) + ' من غير وش</span>' : '') + '<span class="grow"></span>' +
     '<button class="btn ghost sm" id="copyLink" title="نسخ الرابط">' + ic('link') + '</button><button class="btn ghost sm" id="x">' + ic('x') + '</button></div><div class="sb">' +
     (titleLocked ? '<div class="titleinp" dir="auto">' + esc(it.title) + '</div>' : '<input dir="auto" class="titleinp" data-pf="title" value="' + esc(it.title) + '">') +
     rail + alert +

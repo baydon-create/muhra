@@ -76,7 +76,7 @@ const S = {
   items: [], board: { stage: 'idea', mine: false, type: '', view: lsGet('hq.boardView', 'board'), lstage: 'active', period: 30, sort: 'date', dir: 1, limit: 50 },
   calStart: null, research: { days: 14, format: '', kind: 'competitor', rows: null, loading: false },
   openId: null, stats: null, activity: [],
-  tasks: [], taskFilter: { status: 'All', member: 'All', mine: false }, openTaskId: null,
+  tasks: [], taskFilter: { status: 'All', member: 'All', mine: false, view: lsGet('hq.taskView', 'board') }, openTaskId: null,
   briefs: [], briefCmts: {}, chat: [], chatSeen: lsGet('hq.chatSeen', 0),
   ads: null, adsFilter: { q: '', platform: '', status: 'active', sort: 'new' },
   publish: null, publishMeta: null,
@@ -200,9 +200,13 @@ function dueInfo(it) {
   return out.join('');
 }
 const isLate = it => !DONE_STAGES.includes(it.stage) && ((it.due_date && dayDiff(it.due_date) < 0) || (it.publish_date && dayDiff(it.publish_date) < 0));
-function itemThumb(it) {
+/* The picture that stands for a card: its own cover or photo, then the reference, then the product. */
+function itemImg(it) {
   const img = (it.files || []).find(f => /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name || f.url || ''));
-  const u = (img && img.url) || it.ref_thumb || (typeof productThumb === 'function' && productThumb(it));
+  return safeUrl(it.cover_url) || (img && img.url) || it.ref_thumb || (typeof productThumb === 'function' && productThumb(it)) || '';
+}
+function itemThumb(it) {
+  const u = itemImg(it);
   return u ? '<div class="thumb" style="background-image:url(\'' + esc(u) + '\')"></div>' : '<div class="thumb">' + typeIc(it.type, 20) + '</div>';
 }
 function ccard(it, opts = {}) {
@@ -215,9 +219,14 @@ function ccard(it, opts = {}) {
     (opts.compact || typeof cardFlags !== 'function' ? '' : cardFlags(it)) +
     '</div>' + (opts.extra || '') + '</div>' + (it.owner ? av(it.owner) : '') + '</div>';
 }
+/* opts.panel docks the sheet to the side (records you read next to the board); opts.cls adds a class to the overlay. */
+function overlayCls(kind) {
+  const was = $('#sheetRoot #ov');                        // redrawing the same kind of sheet must not replay its entrance
+  return 'overlay' + (kind ? ' ' + kind : '') + (was && was.dataset.kind === (kind || '') ? ' still' : '') + '" data-kind="' + (kind || '');
+}
 function sheet(html, opts = {}) {
   const root = $('#sheetRoot');
-  root.innerHTML = '<div class="overlay" id="ov"><div class="sheet' + (opts.wide ? ' wide' : '') + '">' + html + '</div></div>';
+  root.innerHTML = '<div class="' + overlayCls(opts.panel ? 'panel' : opts.cls) + '" id="ov"><div class="sheet' + (opts.wide ? ' wide' : '') + '">' + html + '</div></div>';
   $('#ov').onclick = e => { if (e.target.id === 'ov') (opts.onClose || closeSheet)(); };
   return root;
 }
@@ -323,11 +332,13 @@ async function updateItem(id, patch, silent) {
 }
 
 /* ───────── LOGIN ───────── */
+/* The horseshoe from the logo's U, large: rim, fuller groove and nail holes. */
+const HORSESHOE = '<svg viewBox="0 0 600 640" fill="none"><path fill="#AE5D22" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#D98B4C" stroke-width="2" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#8A4517" stroke-width="24" stroke-linecap="round" d="M156 62C92 226 88 545 300 545S508 226 444 62"/><g fill="#261A14"><rect x="129" y="125" width="9" height="28" rx="2" transform="rotate(12 133 139)"/><rect x="462" y="125" width="9" height="28" rx="2" transform="rotate(-12 467 139)"/><rect x="116" y="205" width="9" height="28" rx="2" transform="rotate(5 120 219)"/><rect x="475" y="205" width="9" height="28" rx="2" transform="rotate(-5 480 219)"/><rect x="113" y="289" width="9" height="28" rx="2" transform="rotate(-3 118 303)"/><rect x="478" y="289" width="9" height="28" rx="2" transform="rotate(3 482 303)"/><rect x="124" y="369" width="9" height="28" rx="2" transform="rotate(-13 128 383)"/><rect x="467" y="369" width="9" height="28" rx="2" transform="rotate(13 472 383)"/></g></svg>';
 function loginShell(inner) {
-  $('#app').innerHTML = '<div class="login"><div class="box"><span class="login-logo"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"></span><div class="muted" style="letter-spacing:.3em;font-size:11px;margin:6px 0 24px">HQ</div>' + inner + '</div></div>';
+  $('#app').innerHTML = '<div class="login"><div class="art" aria-hidden="true">' + HORSESHOE + '</div><div class="box"><span class="login-logo"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"></span>' + inner + '</div></div>';
 }
 function renderLogin(err) {
-  loginShell('<form id="lf" class="card pad" style="text-align:right" autocomplete="on">' +
+  loginShell('<h1>أهلاً بيك</h1><p class="muted">سجّل دخولك عشان تكمل شغلك مع الفريق.</p><form id="lf" class="card" autocomplete="on">' +
     '<label class="lb" style="margin-top:0">اسم المستخدم أو الإيميل</label><input class="inp" id="lu" name="username" autocomplete="username" dir="ltr" autocapitalize="none" spellcheck="false" required>' +
     '<label class="lb">كلمة المرور</label><input class="inp" id="lp" name="password" type="password" autocomplete="current-password" dir="ltr" required>' +
     (err ? '<div class="alert bad">' + esc(err) + '</div>' : '') +
@@ -346,9 +357,8 @@ function renderLogin(err) {
   };
 }
 function renderChangePassword(forced, err) {
-  loginShell('<form id="cf" class="card pad" style="text-align:right">' +
-    '<div style="font-weight:700;margin-bottom:4px">' + (forced ? 'اختار كلمة مرور جديدة' : 'تغيير كلمة المرور') + '</div>' +
-    '<div class="muted small">' + (forced ? 'دي أول مرة تدخل — غيّر كلمة المرور المؤقتة.' : '') + ' 8 حروف على الأقل.</div>' +
+  loginShell('<h1>' + (forced ? 'اختار كلمة مرور جديدة' : 'تغيير كلمة المرور') + '</h1>' +
+    '<p class="muted">' + (forced ? 'دي أول مرة تدخل، فغيّر كلمة المرور المؤقتة. ' : '') + '8 حروف على الأقل.</p><form id="cf" class="card">' +
     '<label class="lb">كلمة المرور الجديدة</label><input class="inp" id="np1" type="password" autocomplete="new-password" dir="ltr" minlength="8" required>' +
     '<label class="lb">تأكيد كلمة المرور</label><input class="inp" id="np2" type="password" autocomplete="new-password" dir="ltr" minlength="8" required>' +
     (err ? '<div class="alert bad">' + esc(err) + '</div>' : '') +
@@ -450,7 +460,8 @@ const ICONS = {
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
   repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>',
-  chevR: '<path d="m9 18 6-6-6-6"/>'
+  chevR: '<path d="m9 18 6-6-6-6"/>',
+  chevD: '<path d="m6 9 6 6 6-6"/>'
 };
 /* Small inline icon for labels, pills and buttons: one size, one stroke. */
 function ic(k, s = 16) { return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[k] || '') + '</svg>'; }
@@ -479,6 +490,7 @@ const SUBS = {
   finance: 'قائمة الدخل الشهرية: المبيعات، تكلفة البضاعة، المصروفات وصافي الربح', expenses: 'كل مصروفات البراند بالتصنيف والميزانية', cashflow: 'كل جنيه داخل وخارج: الحسابات، التحصيل، المصروفات والتحويلات', payroll: 'مرتبات الفريق، العمولات، السلف والخصومات'
 };
 const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد', cashmove: 'حركة فلوس' };
+const MOD_K = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K';
 function renderShell() {
   $('#app').innerHTML =
     '<aside class="side" id="side" aria-label="القائمة الرئيسية"></aside><div class="scrim" id="scrim" aria-hidden="true"></div>' +
@@ -488,8 +500,8 @@ function renderShell() {
         '<a class="logo" href="#/home" aria-label="Muhra HQ"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span class="hq">HQ</span></a>' +
         '<div class="pgt"><h1 id="pgTitle"></h1><p id="pgSub"></p></div>' +
         '<div class="sp"></div>' +
-        '<button class="searchbox" id="searchBtn" aria-label="بحث">' + icon('search', 17) + '<span>ابحث في كل حاجة…</span><kbd>/</kbd></button>' +
-        '<button class="btn pri newbtn" id="newBtn"><b>+</b> <span id="newLbl"></span></button>' +
+        '<button class="searchbox" id="searchBtn" aria-label="بحث">' + icon('search', 17) + '<span>ابحث في كل حاجة…</span><kbd>' + MOD_K + '</kbd></button>' +
+        '<button class="btn pri newbtn" id="newBtn">' + ic('plus', 15) + '<span id="newLbl"></span></button>' +
         '<button class="hbtn me" id="meBtn" aria-label="حسابي">' + av(S.me.id) + '</button>' +
       '</header>' +
       '<div class="phead" id="phead"><h1 id="pgTitleM"></h1><p id="pgSubM"></p></div>' +
@@ -505,7 +517,7 @@ function renderShell() {
   if (!window._hqKeys) {
     window._hqKeys = true;
     document.addEventListener('keydown', e => {
-      if ((e.key === '/' || (e.key === 'k' && (e.metaKey || e.ctrlKey))) && !e.target.closest('input,textarea,select,[contenteditable]') && S.me) { e.preventDefault(); openSearch(); }
+      if ((e.key === '/' || (e.code === 'KeyK' && (e.metaKey || e.ctrlKey))) && !e.target.closest('input,textarea,select,[contenteditable]') && S.me) { e.preventDefault(); openSearch(); }
       if (e.key === 'Escape' && document.body.classList.contains('drawer-open')) { toggleDrawer(false); return; }
       if (e.key === 'Escape' && $('#sheetRoot').innerHTML) closeSheet();
     });
@@ -555,14 +567,26 @@ function navItem(r, b, cls) {
   const n = b[r.k] ? '<span class="dot">' + (b[r.k] > 99 ? '99+' : b[r.k]) + '</span>' : '';
   return '<button data-go="' + r.k + '" class="' + cls + (S.route === r.k ? ' on' : '') + '">' + icon(r.ic, cls === 'sitem' ? 18 : 22) + '<span>' + r.n + '</span>' + n + '</button>';
 }
+/* A menu group folds. Folded, it still shows the open page and how many things are waiting inside. */
+function navGroup(g, gn, b) {
+  const rs = ROUTES.filter(r => r.g === g && routeShown(r)); if (!rs.length) return '';
+  const shut = lsGet('hq.navClosed', []).includes(g), n = shut ? rs.reduce((a, r) => a + (r.k === S.route ? 0 : b[r.k] || 0), 0) : 0;
+  return '<div class="sgroup"><button class="sglabel" data-ngroup="' + g + '" aria-expanded="' + !shut + '"><span>' + gn + '</span>' + ic('chevD', 12) + (n ? '<span class="dot">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</button>' +
+    rs.filter(r => !shut || r.k === S.route).map(r => navItem(r, b, 'sitem')).join('') + '</div>';
+}
 function renderNav() {
   if (!$('#nav')) return;
+  const nav0 = $('.snav'), navTop = nav0 ? nav0.scrollTop : 0;
   const b = badges();
   $('#side').innerHTML = '<button class="sclose" id="sclose" aria-label="إغلاق القائمة">' + icon('x', 20) + '</button><a class="sbrand" href="#/home"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"><span>HQ</span></a>' +
-    '<button class="sfind" data-sfind="1">' + icon('search', 16) + '<span>بحث</span><kbd>/</kbd></button>' +
-    '<div class="snav">' + Object.entries(GROUPS).map(([g, gn]) => '<div class="sgroup"><div class="sglabel">' + gn + '</div>' + ROUTES.filter(r => r.g === g && routeShown(r)).map(r => navItem(r, b, 'sitem')).join('') + '</div>').join('') + '</div>' +
+    '<div class="snav">' + Object.entries(GROUPS).map(([g, gn]) => navGroup(g, gn, b)).join('') + '</div>' +
     '<button class="sfoot" data-go="team">' + av(S.me.id) + '<span class="grow"><b>' + esc(S.me.name) + '</b><small>' + (S.me.role === 'admin' ? 'مدير' : 'عضو') + (S.me.title ? ' · ' + esc(S.me.title) : '') + '</small></span></button>';
-  const sf = $('[data-sfind]'); if (sf) sf.onclick = () => { toggleDrawer(false); openSearch(); };
+  $$('[data-ngroup]', $('#side')).forEach(el => el.onclick = () => {
+    const g = el.dataset.ngroup, shut = lsGet('hq.navClosed', []);
+    lsS('hq.navClosed', shut.includes(g) ? shut.filter(x => x !== g) : [...shut, g]);
+    renderNav(); const again = $('[data-ngroup="' + g + '"]'); if (again) again.focus();
+  });
+  $('.snav').scrollTop = navTop;
   $('#sclose').onclick = () => toggleDrawer(false);
   $$('a.sbrand', $('#side')).forEach(a => a.onclick = () => toggleDrawer(false));
   const inMore = !MOBILE_TABS.includes(S.route);
@@ -639,7 +663,10 @@ function setRoute(route, arg) {
   if (changed) { $('#sheetRoot').innerHTML = ''; S.openId = null; S.openTaskId = null; S.revising = null; }
   document.body.dataset.route = route;
   renderAll();
-  if (changed) window.scrollTo(0, 0);
+  if (changed) {
+    window.scrollTo(0, 0); const sh = $('.shell'), v = $('#view'); if (sh) sh.scrollTop = 0;   // on desktop the work panel scrolls, not the page
+    if (v) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+  }
 }
 const VIEWS = {};       // filled by each module file
 function renderAll() {
@@ -682,31 +709,46 @@ function fabAction() {
 const canBrief = () => isApprover() || isAdmin();
 
 /* ───────── GLOBAL SEARCH ───────── */
+/* One box to find anything or go anywhere: ⌘K / Ctrl K or «/». Empty, it lists the pages. */
 function openSearch() {
-  const root = sheet('<div class="sh"><input class="inp" id="gq" placeholder="ابحث في المحتوى، المنتجات، المهام، البريفات، الإعلانات، الشات…" autocomplete="off"><button class="btn ghost sm" id="x">' + ic('x') + '</button></div><div class="sb" id="gres"><div class="muted small" style="padding:14px">اكتب كلمتين على الأقل</div></div>');
+  const root = sheet('<div class="sh">' + icon('search', 19) + '<input class="inp" id="gq" role="combobox" aria-expanded="true" aria-controls="gres" placeholder="ابحث أو روح لأي صفحة…" autocomplete="off"><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button></div><div class="sb" id="gres" role="listbox"></div><div class="cmdk-h"><span><kbd>↑</kbd> <kbd>↓</kbd> للتنقل</span><span><kbd>Enter</kbd> للفتح</span><span><kbd>Esc</kbd> للإغلاق</span></div>', { cls: 'cmdk' });
   $('#x').onclick = closeSheet;
-  const q = $('#gq'); q.focus();
-  q.oninput = () => {
-    const t = q.value.trim().toLowerCase(), out = $('#gres');
-    if (t.length < 2) { out.innerHTML = '<div class="muted small" style="padding:14px">اكتب كلمتين على الأقل</div>'; return; }
+  const q = $('#gq'), out = $('#gres'); let sel = 0; q.focus();
+  const rows = () => $$('.srow', out);
+  const mark = (i, scroll) => { const r = rows(); if (!r.length) return; sel = (i + r.length) % r.length; r.forEach((x, k) => { x.classList.toggle('sel', k === sel); x.setAttribute('aria-selected', k === sel); }); if (scroll) r[sel].scrollIntoView({ block: 'nearest' }); };
+  const draw = () => {
+    const t = q.value.trim().toLowerCase();
     const has = (...xs) => xs.some(x => String(x || '').toLowerCase().includes(t));
-    const sec = (title, rows) => rows.length ? '<div class="sectitle">' + title + ' <span class="muted small">' + rows.length + '</span></div><div class="card">' + rows.slice(0, 8).join('') + '</div>' : '';
-    const row = (attr, ic, title, sub) => '<button class="srow" ' + attr + '><span class="sic">' + ic + '</span><span class="grow"><b>' + esc(title) + '</b>' + (sub ? '<div class="muted small">' + esc(sub) + '</div>' : '') + '</span></button>';
-    const html =
+    const sec = (title, rs) => rs.length ? '<div class="sectitle">' + title + ' <span class="muted small">' + rs.length + '</span></div><div class="card">' + rs.slice(0, 8).join('') + '</div>' : '';
+    const row = (attr, ic, title, sub) => '<button class="srow" role="option" tabindex="-1" ' + attr + '><span class="sic">' + ic + '</span><span class="grow"><b>' + esc(title) + '</b>' + (sub ? '<span class="muted small">' + esc(sub) + '</span>' : '') + '</span></button>';
+    const pages = ROUTES.filter(r => routeShown(r) && (!t || has(r.n, r.k))).map(r => row('data-spage="' + r.k + '"', icon(r.ic, 16), r.n, GROUPS[r.g]));
+    const page = pages.length ? '<div class="sectitle">الصفحات</div><div class="card">' + pages.join('') + '</div>' : '';
+    const f = fabFor(), make = f && (!t || has(NEW_LBL[f])) ? '<div class="card">' + row('data-snew="1"', ic('plus'), NEW_LBL[f]) + '</div>' : '';
+    const html = t.length < 2 ? make + page : make + page +
       sec('خط الإنتاج', S.items.filter(i => has(i.title, i.brief, i.caption, i.script, i.product, i.hook, i.goal)).map(i => row('data-sitem="' + i.id + '"', typeIc(i.type), i.title, (SUBSTATE[i.stage] || stepName(stepOf(i.stage))) + (i.owner ? ' · ' + firstName(i.owner) : '')))) +
       sec('المنتجات', (S.products || []).filter(p => has(p.title, p.handle, ...(p.collections || []), ...(p.variants || []).map(x => x.sku))).map(p => row('data-sprod="' + esc(p.id) + '"', ic('bag'), p.title, prodPrice(p) + ((p.collections || [])[0] ? ' · ' + p.collections[0] : '')))) +
       sec('المهام', S.tasks.filter(x => has(x.title, x.description)).map(x => row('data-stask="' + x.id + '"', ic('tasks'), x.title, statusAr(x.status) + ' · ' + assigneesOf(x).map(firstName).join('، ')))) +
       sec('البريفات', S.briefs.filter(x => has(x.text, x.notes)).map(x => row('data-sbrief="' + x.id + '"', ic('crown'), (x.text || 'بريف صوتي').slice(0, 70), fmtTime(x.created_at)))) +
       sec('الإعلانات', (S.ads || []).filter(a => has(a.advertiser, a.headline, a.body)).map(a => row('data-sad="' + a.id + '"', ic('ads'), a.advertiser || a.landing_domain || 'إعلان', (a.headline || a.body || '').slice(0, 60)))) +
       sec('الشات', S.chat.filter(m => has(m.text)).slice(-20).reverse().map(m => row('data-schat="1"', ic('msg'), (m.text || '').slice(0, 70), firstName(m.author) + ' · ' + fmtTime(m.created_at))));
-    out.innerHTML = html || '<div class="empty" style="margin:14px">مفيش نتائج</div>';
+    out.innerHTML = html || '<div class="empty" style="margin:10px">مفيش نتائج لـ «' + esc(q.value.trim()) + '»</div>'; out.scrollTop = 0;
+    $$('[data-spage]', out).forEach(b => b.onclick = () => { closeSheet(); go(b.dataset.spage); });
+    $$('[data-snew]', out).forEach(b => b.onclick = () => { closeSheet(); fabAction(); });
     $$('[data-sitem]', out).forEach(b => b.onclick = () => openItem(b.dataset.sitem));
     $$('[data-stask]', out).forEach(b => b.onclick = () => openTask(b.dataset.stask));
     $$('[data-sprod]', out).forEach(b => b.onclick = () => openProduct(b.dataset.sprod));
     $$('[data-sbrief]', out).forEach(b => b.onclick = () => { closeSheet(); go('briefs', b.dataset.sbrief); });
     $$('[data-sad]', out).forEach(b => b.onclick = () => openAd(b.dataset.sad));
     $$('[data-schat]', out).forEach(b => b.onclick = () => { closeSheet(); go('chat'); });
+    rows().forEach((r, i) => r.onmousemove = () => { if (i !== sel) mark(i); });
+    mark(0);
   };
+  q.oninput = draw;
+  q.onkeydown = e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark(sel + (e.key === 'ArrowDown' ? 1 : -1), true); }
+    else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const r = rows()[sel]; if (r) r.click(); }
+  };
+  draw();
 }
 
 /* ───────── REALTIME ───────── */
@@ -772,7 +814,7 @@ async function boot2() {
     window.addEventListener('message', onModuleMessage);
     /* Only a change of width needs a redraw. Phones also fire resize when the address bar hides or the
        keyboard opens (height only), which used to redraw the board mid-scroll and drop the typing focus. */
-    let rz, lastW = window.innerWidth; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; if (!isDrawerMode()) toggleDrawer(false); if (['content', 'studio'].includes(S.route)) renderAll(); }, 250); });
+    let rz, lastW = window.innerWidth; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; if (!isDrawerMode()) toggleDrawer(false); if (['content', 'studio', 'tasks'].includes(S.route)) renderAll(); }, 250); });
   }
   if (!location.hash || location.hash === '#') history.replaceState(null, '', '#/home');
   applyHash();

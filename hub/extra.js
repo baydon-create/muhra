@@ -61,7 +61,7 @@ function openAd(id) {
     '<div class="g2"><div><label class="lb">الحالة</label><select class="inp" id="adSt">' + Object.entries(AD_STATUS).map(([k, n]) => '<option value="' + k + '"' + (a.status === k ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>' +
     '<div><label class="lb">تاجز</label><input class="inp" id="adTags" dir="auto" value="' + esc((a.tags || []).join(', ')) + '"></div></div>' +
     '<div class="muted small" style="margin-top:12px">بعته ' + esc(firstName(a.sent_by)) + ' · ' + fmtTime(a.sent_at) + '</div>' +
-    (isAdmin() ? '<button class="btn bad sm" id="adDel" style="margin-top:14px">حذف</button>' : '') + '</div>');
+    (isAdmin() ? '<button class="btn bad sm" id="adDel" style="margin-top:14px">حذف</button>' : '') + '</div>', { panel: true });
   $('#x').onclick = closeSheet;
   $$('[data-open]', root).forEach(b => b.onclick = () => openItem(b.dataset.open));
   const upd = async patch => { Object.assign(a, patch); const { error } = await sb.from('hq_ads').update(patch).eq('id', a.id); if (error) toast('لم يتم الحفظ'); else toast('تم الحفظ', 1000); };
@@ -138,9 +138,9 @@ function viewPublish(v) {
 
 /* ───────── EMBEDDED MODULES ───────── */
 const FRAMES = {
-  intel: { src: 'intel/index.html?embed=1&v=4', title: 'Competitor Intel', view: 'overview' },
-  ugc: { src: 'intel/index.html?embed=1&v=4', title: 'UGC Creators', view: 'ugcDiscover', shared: 'intel' },
-  tools: { src: 'tools/compressor/index.html?embed=1', title: 'Media Compressor' }
+  intel: { src: 'intel/index.html?embed=1&v=5', title: 'Competitor Intel', view: 'overview' },
+  ugc: { src: 'intel/index.html?embed=1&v=5', title: 'UGC Creators', view: 'ugcDiscover', shared: 'intel' },
+  tools: { src: 'tools/compressor/index.html?embed=1&v=2', title: 'Media Compressor' }
 };
 function frameKey(route) { return (FRAMES[route] && FRAMES[route].shared) || route; }
 function showFrame(route, arg) {

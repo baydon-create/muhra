@@ -12,34 +12,41 @@ function viewHome(v) {
   const waitingMine = S.items.filter(i => i.stage === 'review' && i.owner === me);
   const shown = new Set([...mine, ...(isApprover() ? review : []), ...waitingMine].map(i => i.id));
   const notReady = S.items.filter(i => !shown.has(i.id) && i.publish_date && dayDiff(i.publish_date) >= 0 && dayDiff(i.publish_date) <= 2 && !DONE_STAGES.includes(i.stage));
-  const kpi = (v, l, cls, href, k) => '<a class="card kpi hk' + (cls ? ' ' + cls : '') + '" href="' + href + '"><span class="ki">' + ic(k, 17) + '</span><div class="v">' + v + '</div><div class="l">' + l + '</div></a>';
-  let html = '<div class="kpis k4 homek">' +
+  const n = (c, one, two, few, many) => c === 1 ? one : c === 2 ? two : c + ' ' + (c >= 3 && c <= 10 ? few : many);   // Arabic counting
+  const on = k => S.items.filter(i => i.publish_date === k).length, posts = c => n(c, 'منشور واحد', 'منشورين', 'منشورات', 'منشور');
+  const t0 = on(today()), t1 = on(addDays(today(), 1)), late = mine.filter(isLate).length + S.tasks.filter(t => assigneesOf(t).includes(me) && isOD(t)).length;
+  const kpi = (v, l, cls, href, k) => '<a class="card kpi hk' + (cls ? ' ' + cls : '') + '" href="' + href + '"><div class="v">' + v + '</div><div class="l">' + ic(k, 15) + l + '</div></a>';
+  let html = '<div class="hero"><div><p class="hdate">' + fmtDay(today()) + '</p><h2>' + (h >= 4 && h < 12 ? 'صباح الخير' : 'مساء الخير') + ' يا <bdi>' + esc(firstName(me)) + '</bdi></h2>' +
+    '<p>' + (t0 ? 'النهارده <a href="#/calendar">' + posts(t0) + '</a>' : 'مفيش نشر <a href="#/calendar">النهارده</a>') + (t1 ? '، وبكرة ' + posts(t1) + '.' : '، وبكرة لسه فاضي.') +
+    (late ? ' وعليك <a href="#/tasks">' + n(late, 'حاجة واحدة متأخرة', 'حاجتين متأخرين', 'حاجات متأخرة', 'حاجة متأخرة') + '</a>.' : ' ومفيش حاجة متأخرة عليك.') + '</p></div></div>';
+  html += '<div class="kpis k4">' +
     kpi(mine.length, 'محتوى عليك', '', '#/content', 'board') +
-    kpi(openTasksN, 'مهام مفتوحة', 't-info', '#/tasks', 'tasks') +
-    (isApprover() ? kpi(review.length, 'بانتظار موافقتك', review.length ? 'warnk' : 't-ok', '#/content', 'crown') : kpi(waitingMine.length, 'مستني الموافقة', waitingMine.length ? 'warnk' : 't-ok', '#/content', 'crown')) +
-    kpi(notReady.length, 'نشر قريب ومش جاهز', notReady.length ? 'badk' : 't-ok', '#/calendar', 'cal') + '</div>';
+    kpi(openTasksN, 'مهام مفتوحة', '', '#/tasks', 'tasks') +
+    (isApprover() ? kpi(review.length, 'بانتظار موافقتك', review.length ? 'warnk' : '', '#/content', 'crown') : kpi(waitingMine.length, 'مستني الموافقة', waitingMine.length ? 'warnk' : '', '#/content', 'crown')) +
+    kpi(notReady.length, 'نشر قريب ومش جاهز', notReady.length ? 'badk' : '', '#/calendar', 'cal') + '</div>';
+  html += '<h2 class="sec">نشر الأسبوع<a class="seeall" href="#/calendar">التقويم</a></h2>' + weekStrip();
   html += (typeof pushBanner === 'function' ? pushBanner() : '');
-  html += weekStrip();
-  if (isApprover()) {
-    html += '<h2 class="sec">بانتظار موافقتك <span class="n">' + review.length + '</span></h2>';
-    html += review.length ? '<div class="list">' + review.map(i => ccard(i, { noStage: true, extra: '<div class="row" style="margin-top:8px"><button class="btn ok sm" data-approve="' + i.id + '">موافقة</button><button class="btn bad sm" data-changes="' + i.id + '">تعديل</button><span class="muted small">' + esc(firstName(i.owner)) + '</span></div>' })).join('') + '</div>' : '<div class="empty">مفيش حاجة مستنية موافقتك ' + ic('x') + '</div>';
-  }
+  html += '<div class="hgrid"><div>';
+  if (isApprover() && review.length) html += '<h2 class="sec">بانتظار موافقتك <span class="n">' + review.length + '</span></h2><div class="appr">' +
+    review.map(i => ccard(i, { noStage: true, extra: '<div class="row"><button class="btn ok sm" data-approve="' + i.id + '">موافقة</button><button class="btn sm" data-changes="' + i.id + '">طلب تعديل</button></div>' })).join('') + '</div>';
   if (changes.length) html += '<h2 class="sec">تعديلات مطلوبة منك <span class="n">' + changes.length + '</span></h2><div class="list">' + changes.map(i => ccard(i, { extra: '<div class="alert warn" style="margin-top:7px;padding:7px 10px">' + esc(i.changes_note) + '</div>' })).join('') + '</div>';
   html += '<h2 class="sec">مطلوب منك <span class="n">' + rest.length + '</span></h2>';
-  html += rest.length ? '<div class="list">' + rest.map(i => ccard(i)).join('') + '</div>' : '<div class="empty">مفيش محتوى عليك دلوقتي. خد فكرة من <a href="#/ideas">الأبحاث</a> أو اضغط <b>+</b></div>';
+  html += rest.length ? '<div class="list">' + rest.map(i => ccard(i)).join('') + '</div>' : '<div class="empty">مفيش محتوى عليك دلوقتي. خد فكرة من <a href="#/ideas">الأبحاث</a> أو ابدأ فكرة جديدة.</div>';
   if (waitingMine.length) html += '<h2 class="sec">مستني الموافقة <span class="n">' + waitingMine.length + '</span></h2><div class="list">' + waitingMine.map(i => ccard(i)).join('') + '</div>';
   if (notReady.length) html += '<h2 class="sec">نشره خلال يومين ولسه مش جاهز <span class="n">' + notReady.length + '</span></h2><div class="list">' + notReady.map(i => ccard(i)).join('') + '</div>';
+  html += '</div><div>';
   // Tasks, sign-offs and briefs live on the same home screen
   const myTasks = S.tasks.filter(t => assigneesOf(t).includes(me) && t.status !== 'Done')
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || String(a.deadline || '9999').localeCompare(String(b.deadline || '9999')));
   const toSign = S.tasks.filter(t => t.status === 'Done' && assigneesOf(t).includes(me) && !(t.signed_by || []).includes(me));
   const editReqs = isAdmin() ? S.tasks.filter(t => (t.edit_requests || []).some(r => dayDiff(String(r.created_at).slice(0, 10)) >= -7) && t.status !== 'Done') : [];
   const myBriefs = S.briefs.filter(b => (!b.assignees || !b.assignees.length || b.assignees.includes(me)) && dayDiff(String(b.created_at).slice(0, 10)) >= -3).slice(0, 4);
-  if (myBriefs.length) html += '<h2 class="sec">بريفات جديدة <span class="n">' + myBriefs.length + '</span><a class="seeall" href="#/briefs">الكل ←</a></h2><div class="list">' + myBriefs.map(briefMini).join('') + '</div>';
-  html += '<h2 class="sec">مهامي <span class="n">' + myTasks.length + '</span><a class="seeall" href="#/tasks">كل المهام ←</a></h2>';
-  html += myTasks.length ? '<div class="list">' + myTasks.slice(0, 8).map(t => taskCard(t)).join('') + '</div>' : '<div class="empty">مفيش مهام مفتوحة عليك ' + ic('x') + '</div>';
+  if (myBriefs.length) html += '<h2 class="sec">بريفات جديدة <span class="n">' + myBriefs.length + '</span><a class="seeall" href="#/briefs">الكل</a></h2><div class="list">' + myBriefs.map(briefMini).join('') + '</div>';
+  html += '<h2 class="sec">مهامي <span class="n">' + myTasks.length + '</span><a class="seeall" href="#/tasks">كل المهام</a></h2>';
+  html += myTasks.length ? '<div class="list">' + myTasks.slice(0, 8).map(t => taskCard(t)).join('') + '</div>' : '<div class="empty">مفيش مهام مفتوحة عليك</div>';
   if (toSign.length) html += '<h2 class="sec">محتاجة توقيعك <span class="n">' + toSign.length + '</span></h2><div class="list">' + toSign.map(t => taskCard(t)).join('') + '</div>';
   if (editReqs.length) html += '<h2 class="sec">طلبات تعديل على المهام <span class="n">' + editReqs.length + '</span></h2><div class="list">' + editReqs.map(t => taskCard(t)).join('') + '</div>';
+  html += '</div></div>';
   v.innerHTML = html;
   if (typeof bindPushBanner === 'function') bindPushBanner(v);
   bindWeekStrip(v);
@@ -50,31 +57,41 @@ function weekStrip() {
   const t = today(); let cells = '';
   for (let d = 0; d < 7; d++) {
     const k = addDays(t, d), day = S.items.filter(i => i.publish_date === k), n = day.length, dt = new Date(k + 'T12:00:00');
-    cells += '<div class="wd ' + (n ? '' : 'gap ') + (d === 0 ? 'today' : '') + '" data-day="' + k + '"><div class="d">' + AR_DAYS[dt.getDay()].replace('ال', '') + '</div><div class="n">' + dt.getDate() + '</div><div class="c">' + (n ? n + ' منشور' : 'فاضي') + '</div><div class="pips">' + day.slice(0, 4).map(i => '<i style="background:var(--s-' + (SM[i.stage] ? i.stage : 'idea') + ')"></i>').join('') + '</div></div>';
+    cells += '<button class="wd' + (n ? '' : ' gap') + (d === 0 ? ' today' : '') + '" data-day="' + k + '"><span class="dh"><span class="d">' + (d === 0 ? 'النهارده' : AR_DAYS[dt.getDay()]) + '</span><span class="n">' + dt.getDate() + '</span></span>' +
+      '<span class="ths">' + (n ? day.slice(0, 3).map(i => { const u = itemImg(i); return '<i style="--c:var(--s-' + (SM[i.stage] ? i.stage : 'idea') + ')' + (u ? ';background-image:url(\'' + esc(u) + '\')' : '') + '">' + (u ? '' : typeIc(i.type, 16)) + '</i>'; }).join('') : ic('plus', 16)) + '</span>' +
+      '<span class="c">' + (n > 3 ? n + ' منشورات' : n === 2 ? 'منشورين' : n === 3 ? '3 منشورات' : n ? 'منشور واحد' : 'فاضي') + '</span></button>';
   }
   return '<div class="week">' + cells + '</div>';
 }
 function bindWeekStrip(v) { v.querySelectorAll('[data-day]').forEach(el => el.onclick = () => { S.calStart = weekStart(el.dataset.day); go('calendar'); setTimeout(() => { const t = document.getElementById('day-' + el.dataset.day); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }); }
 
 /* ───────── VIEW: CALENDAR ───────── */
+function calCard(it) {
+  const u = itemImg(it);
+  return '<div class="calc" role="button" tabindex="0" data-open="' + it.id + '"><span class="im"' + (u ? ' style="background-image:url(\'' + esc(u) + '\')"' : '') + '>' + (u ? '' : typeIc(it.type, 20)) + '</span><span class="tt"><span dir="auto">' + esc(it.title) + '</span>' + stageTag(it.stage) + '</span></div>';
+}
 function viewCal(v) {
   if (!S.calStart) S.calStart = weekStart(today());
   if (S.publish === null && !S._pubLoading) { S._pubLoading = true; loadPublish().then(renderAll); }
   const st = S.calStart, end = addDays(st, 6);
-  let html = '<div class="toolbar"><button class="btn sm" id="prevW">→ السابق</button><b class="grow" style="text-align:center">' + fmtShort(st) + ' – ' + fmtShort(end) + '</b><button class="btn sm" id="nextW">التالي ←</button></div>';
-  html += '<div class="toolbar"><button class="btn sm ghost" id="thisW">هذا الأسبوع</button><span class="muted small" style="margin-inline-start:auto">' + S.items.filter(i => i.publish_date >= st && i.publish_date <= end).length + ' منشور مخطط</span></div>';
+  const planned = S.items.filter(i => i.publish_date >= st && i.publish_date <= end).length, now = st === weekStart(today());
+  let html = '<div class="calbar"><b>' + fmtShort(st) + ' – ' + fmtShort(end) + '</b><span class="muted small">' + planned + ' منشور مخطط</span>' +
+    (now ? '' : '<button class="btn sm" id="thisW">الأسبوع ده</button>') + '<div class="mnav"><button class="btn ghost sm" id="prevW" aria-label="الأسبوع اللي فات">' + ic('chevR') + '</button><button class="btn ghost sm" id="nextW" aria-label="الأسبوع الجاي">' + ic('chevL') + '</button></div></div><div class="cal">';
   for (let d = 0; d < 7; d++) {
-    const k = addDays(st, d), list = S.items.filter(i => i.publish_date === k), past = dayDiff(k) < 0;
-    html += '<div class="card calday ' + (!list.length && !past ? 'gap' : '') + '" id="day-' + k + '"><div class="hd"><b>' + fmtDay(k) + '</b>' + (k === today() ? '<span class="pill okp">النهارده</span>' : '') +
-      publishChips(k) + S.items.filter(i => (i.call_sheet || {}).date === k && ['idea', 'script', 'shoot'].includes(i.stage)).map(i => '<button class="pill shtag" data-calshoot="' + i.id + '">' + ic('camera', 13) + ' تصوير: ' + esc(i.title) + '</button>').join('') + '<span class="grow"></span>' + (!list.length && !past ? '<span class="small" style="color:var(--bad);font-weight:700">مفيش محتوى</span>' : '') + (past ? '' : '<button class="btn sm" data-addday="' + k + '">+ إضافة</button>') + '</div>' +
-      (list.length ? '<div class="bd">' + list.map(i => ccard(i)).join('') + '</div>' : '') + '</div>';
+    const k = addDays(st, d), list = S.items.filter(i => i.publish_date === k), past = dayDiff(k) < 0, gap = !list.length && !past;
+    html += '<div class="card calday' + (gap ? ' gap' : '') + (past ? ' is-past' : '') + (k === today() ? ' is-today' : '') + '" id="day-' + k + '"><div class="hd"><span class="dn"><b>' + fmtDay(k) + '</b></span>' +
+      publishChips(k) + S.items.filter(i => (i.call_sheet || {}).date === k && ['idea', 'script', 'shoot'].includes(i.stage)).map(i => '<button class="pill shtag" data-calshoot="' + i.id + '">' + ic('camera', 13) + ' تصوير: ' + esc(i.title) + '</button>').join('') +
+      (gap ? '<span class="none">مفيش محتوى</span>' : '') + (past ? '' : '<button class="btn sm" data-addday="' + k + '" aria-label="إضافة محتوى يوم ' + fmtDay(k) + '">' + ic('plus', 14) + ' إضافة</button>') + '</div>' +
+      (list.length ? '<div class="bd">' + list.map(calCard).join('') + '</div>' : '') + '</div>';
   }
+  html += '</div>';
   const unsched = S.items.filter(i => !i.publish_date && !['posted'].includes(i.stage));
   if (unsched.length) html += '<h2 class="sec">بدون موعد نشر <span class="n">' + unsched.length + '</span></h2><div class="list">' + unsched.map(i => ccard(i)).join('') + '</div>';
   v.innerHTML = html;
   $('#prevW').onclick = () => { S.calStart = addDays(st, -7); renderAll(); };
   $('#nextW').onclick = () => { S.calStart = addDays(st, 7); renderAll(); };
-  $('#thisW').onclick = () => { S.calStart = weekStart(today()); renderAll(); };
+  const tw = $('#thisW'); if (tw) tw.onclick = () => { S.calStart = weekStart(today()); renderAll(); };
+  v.querySelectorAll('.calc').forEach(el => el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openItem(el.dataset.open); } });
   v.querySelectorAll('[data-addday]').forEach(b => b.onclick = () => newItem({ publish_date: b.dataset.addday }));
   v.querySelectorAll('[data-calshoot]').forEach(b => b.onclick = () => openItem(b.dataset.calshoot));
 }
@@ -90,7 +107,7 @@ function viewResearch(v) {
   const r = S.research;
   if (!r.rows && !r.loading) { loadResearch(); }
   const saved = new Set(S.items.map(i => i.ref_url).filter(Boolean));
-  let html = '<div class="card pad" style="margin-bottom:12px"><div style="font-weight:800">أفضل محتوى المنافسين</div><div class="muted small">مرتب حسب نسبة التفاعل، من Competitor Intel. اضغط «حفظ كفكرة» عشان يدخل خط المحتوى.</div></div>';
+  let html = '<div class="card pad" style="margin-bottom:12px"><div style="font-weight:600">أفضل محتوى المنافسين</div><div class="muted small">مرتب حسب نسبة التفاعل، من Competitor Intel. اضغط «حفظ كفكرة» عشان يدخل خط المحتوى.</div></div>';
   html += '<div class="chips">' + [['competitor', 'البراندات'], ['creator', 'الكريتورز']].map(([k, n]) => '<button class="chip ' + (r.kind === k ? 'on' : '') + '" data-kind="' + k + '">' + n + '</button>').join('') +
     [['', 'كل الأنواع'], ['Reel', 'ريلز'], ['Carousel', 'كاروسيل'], ['Image', 'صور']].map(([k, n]) => '<button class="chip ' + (r.format === k ? 'on' : '') + '" data-fmt="' + k + '">' + n + '</button>').join('') +
     [7, 14, 30].map(d => '<button class="chip ' + (r.days === d ? 'on' : '') + '" data-days="' + d + '">' + d + ' يوم</button>').join('') + '</div>';
