@@ -232,8 +232,8 @@ function viewEvents(v) {
   if (keep) { const n = $('#' + keep.id); if (n) { n.focus(); try { n.setSelectionRange(keep.s, keep.e); } catch {} } }
 }
 function evList(v) {
-  const es = S.ev.events;
-  v.innerHTML = '<div class="toolbar"><span class="grow muted small">' + (es.length ? cntAr(es.length, 'بازار واحد', 'بازارين', 'بازارات', 'بازار') : '') + '</span><button class="btn sm" id="evLabels">' + ic('printer') + ' اطبع ليبل باركود</button></div>' +
+  const es = S.ev.events, again = sumBy(relabelRows(), 'n');
+  v.innerHTML = '<div class="toolbar"><span class="grow muted small">' + (es.length ? cntAr(es.length, 'بازار واحد', 'بازارين', 'بازارات', 'بازار') : '') + '</span>' + (again ? '<button class="btn sm pri" id="evAgain">' + ic('printer') + ' اطبع ليبل الباركود الجديد (' + again + ')</button>' : '') + '<button class="btn sm" id="evLabels">' + ic('printer') + ' اطبع ليبل باركود</button></div>' +
     (es.length ? '<div class="evgrid">' + es.map(e => {
       const s = evState(e), c = evCalc(e);
       return '<button class="card evcard" data-ev="' + e.id + '"><span class="row"><b class="grow" dir="auto">' + esc(e.name) + '</b><span class="pill ' + s.cls + '">' + s.n + '</span></span>' +
@@ -242,6 +242,7 @@ function evList(v) {
     }).join('') + '</div>' : '<div class="empty">مفيش بازارات لسه.<br><button class="btn pri" id="evFirst" style="margin-top:12px">ضيف أول بازار</button></div>');
   $$('[data-ev]', v).forEach(b => b.onclick = () => { S.ev.tab = 'prep'; S.ev.q = ''; S.ev.show = ''; go('events', b.dataset.ev); });
   $('#evLabels').onclick = () => openLabels([], true);
+  if ($('#evAgain')) $('#evAgain').onclick = () => openLabels(relabelRows(), true);
   if ($('#evFirst')) $('#evFirst').onclick = () => openEventForm();
 }
 const EV_TABS = [['prep', 'البضاعة'], ['sales', 'المبيعات'], ['costs', 'المصاريف'], ['count', 'الجرد والملخص']];
@@ -490,6 +491,11 @@ function labelHtml(r) {
   const long = r.title.length > 34 ? ' xs' : r.title.length > 22 ? ' s' : '';
   return '<div class="lbl"><div class="lbtext"><b class="' + long + '" dir="auto">' + esc(r.title) + '</b>' + (r.vt ? '<span dir="auto">' + esc(r.vt) + '</span>' : '') + '</div><div class="lbcode">' + barcodeSvg(r.code) + '<i>' + esc(r.code) + '</i></div></div>';
 }
+/* Variants that got a new barcode on 2026-12-22 because they shared one: their old stickers scan as another variant.
+   One sticker per piece in stock. Once they are all relabelled, delete this list and its button goes away. */
+const RELABEL = ['44352154828851', '44410037338163', '44352154763315', '44352154796083', '44410037436467', '44410037403699', '44410037469235',
+  '44438153625651', '44438153658419', '44437939191859', '44331635933235', '44525969637427', '44525969571891', '44525969604659'];
+const relabelRows = () => RELABEL.map(evVar).filter(x => x && x.code && x.stock > 0).map(x => ({ id: x.id, title: x.title, vt: x.vt, n: x.stock }));
 function openLabels(lines, pick) {
   const rows = lines.map(l => Object.assign({}, l)); let busy = false, q = '', open = '', last = null;
   const code = r => { const x = evVar(r.id); return x ? x.code : ''; };
