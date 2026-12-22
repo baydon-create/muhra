@@ -481,11 +481,16 @@ function code128(text) {
   vals.push(vals.reduce((a, v, i) => a + v * (i || 1), 0) % 103);
   return vals.map(v => C128[v]).join('') + '2331112';
 }
+/* Bars as [start, width] in modules, the total width in modules, and the width of one module in mm. */
+function barGeo(text) {
+  const widths = code128(text); if (!widths) return null;
+  let x = 10; const bars = [];
+  [...widths].forEach((w, i) => { if (i % 2 === 0) bars.push([x, +w]); x += +w; }); x += 10;   // 10 modules of white on each side
+  return { bars, n: x, mm: [.375, .25, .2].find(m => x * m <= 46) || 46 / x };                  // whole printer dots at 203 dpi, so the bars stay sharp
+}
 function barcodeSvg(text) {
-  const bars = code128(text); if (!bars) return '';
-  let x = 10, d = ''; [...bars].forEach((w, i) => { if (i % 2 === 0) d += 'M' + x + ' 0h' + w + 'v10h-' + w + 'z'; x += +w; }); x += 10;   // 10 modules of white on each side
-  const mm = [.375, .25, .2].find(m => x * m <= 46) || 46 / x;   // whole printer dots at 203 dpi, so the bars stay sharp
-  return '<svg class="lbbars" style="width:' + (x * mm).toFixed(3) + 'mm" viewBox="0 0 ' + x + ' 10" preserveAspectRatio="none" shape-rendering="crispEdges"><path d="' + d + '"/></svg>';
+  const g = barGeo(text); if (!g) return '';
+  return '<svg class="lbbars" style="width:' + (g.n * g.mm).toFixed(3) + 'mm" viewBox="0 0 ' + g.n + ' 10" preserveAspectRatio="none" shape-rendering="crispEdges"><path d="' + g.bars.map(([x, w]) => 'M' + x + ' 0h' + w + 'v10h-' + w + 'z').join('') + '"/></svg>';
 }
 function labelHtml(r) {
   const long = r.title.length > 34 ? ' xs' : r.title.length > 22 ? ' s' : '';
@@ -501,9 +506,9 @@ function openLabels(lines, pick) {
   const code = r => { const x = evVar(r.id); return x ? x.code : ''; };
   const ready = () => rows.filter(r => r.n > 0 && code128(code(r)));
   sheet('<div class="sh"><b class="grow">ليبل الباركود <span class="muted small" dir="ltr">' + LABEL.w + ' × ' + LABEL.h + ' mm</span></b><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button></div><div class="sb">' +
-    (pick ? '<input class="inp" id="lq" type="search" autocomplete="off" placeholder="ابحث عن منتج تطبعله ليبل…" aria-label="ابحث عن منتج" style="margin-top:12px"><div id="lres"></div>' : '') + '<div id="lbody"></div></div><div class="sf"><button class="btn pri" id="lPrint"></button></div>', { wide: true });
+    (pick ? '<input class="inp" id="lq" type="search" autocomplete="off" placeholder="ابحث عن منتج تطبعله ليبل…" aria-label="ابحث عن منتج" style="margin-top:12px"><div id="lres"></div>' : '') + '<div id="lbody"></div></div><div class="sf"><button class="btn pri" id="lPrint"></button>' + (labelShare() ? '' : '<button class="btn" id="lPdf">' + ic('download') + ' PDF</button>') + '</div>', { wide: true });
   $('#x').onclick = closeSheet;
-  const total = () => { const n = ready().reduce((a, r) => a + r.n, 0), b = $('#lPrint'); b.disabled = !n; b.innerHTML = ic('printer') + ' ' + (n ? 'اطبع ' + cntAr(n, 'ليبل واحد', '2 ليبل', 'ليبل', 'ليبل') : 'مفيش ليبل للطباعة'); };
+  const total = () => { const n = ready().reduce((a, r) => a + r.n, 0), b = $('#lPrint'); b.disabled = !n; if ($('#lPdf')) $('#lPdf').disabled = !n; b.innerHTML = ic('printer') + ' ' + (n ? 'اطبع ' + cntAr(n, 'ليبل واحد', '2 ليبل', 'ليبل', 'ليبل') : 'مفيش ليبل للطباعة'); };
   const draw = () => {
     const body = $('#lbody'); if (!body) return;
     const none = rows.filter(r => evVar(r.id) && evVar(r.id).known && !code(r)), first = ready().find(r => r.id === last) || ready()[0], loading = rows.some(r => evVar(r.id) && !evVar(r.id).known);
@@ -514,7 +519,7 @@ function openLabels(lines, pick) {
         const c = code(r), dup = c && evVariants().codes[c].length > 1;
         return '<div class="evrow">' + evThumb(r.id) + '<span class="grow evt">' + evName(r) + (c ? '<span class="muted small" dir="ltr">' + esc(c) + '</span>' : '<span class="pill soon">' + (evVar(r.id) ? 'من غير باركود' : 'المنتج مش في الكتالوج') + '</span>') + (dup ? '<span class="pill late">نفس الباركود على منتج تاني</span>' : '') + '</span><label class="evback"><span class="muted small">عدد</span><input class="inp num" data-ln="' + i + '" inputmode="numeric" dir="ltr" autocomplete="off" value="' + r.n + '"></label>' + (pick ? '<button class="xbtn" data-lrm="' + i + '" aria-label="شيل">' + ic('x') + '</button>' : '') + '</div>';
       }).join('') + '</div>' : '<div class="empty" style="margin-top:12px">ابحث عن المنتج، وبعدها حدد العدد قدام كل لون ومقاس.</div>') +
-      '<p class="muted small">في شاشة الطباعة: اختار مقاس الورق ' + LABEL.w + ' × ' + LABEL.h + ' مم، من غير هوامش، والمقياس 100%. اطبع ليبل واحد وجرب السكان الأول.</p>';
+      '<p class="muted small">' + (labelShare() ? 'هتفتح قايمة المشاركة: اختار Print للطباعة أو Save to Files عشان تحفظ PDF. ' : 'لو شاشة الطباعة مفتحتش، نزّل الـ PDF واطبعه. ') + 'مقاس الورق ' + LABEL.w + ' × ' + LABEL.h + ' مم، من غير هوامش، والمقياس 100%. اطبع ليبل واحد وجرب السكان الأول.</p>';
     $$('[data-ln]', body).forEach(inp => { inp.onfocus = () => inp.select(); inp.oninput = () => { rows[+inp.dataset.ln].n = Math.min(999, Math.max(0, Math.round(toNum(inp.value)))); total(); }; inp.onchange = () => { const r = rows[+inp.dataset.ln]; if (pick) setN(r.id, r.n); }; });
     $$('[data-lrm]', body).forEach(b => b.onclick = () => setN(rows[+b.dataset.lrm].id, 0));
     if ($('#lMake')) $('#lMake').onclick = async () => {
@@ -562,9 +567,64 @@ function openLabels(lines, pick) {
     $$('[data-q]', box).forEach(i => { i.onfocus = () => i.select(); i.onchange = () => setN(i.dataset.q, toNum(i.value)); i.onkeydown = k => { if (k.key === 'Enter') i.blur(); }; });
   };
   if (pick) $('#lq').oninput = () => { q = $('#lq').value; debounce('lq', res, 120); };
-  $('#lPrint').onclick = () => printLabels(ready().map(r => Object.assign({}, r, { code: code(r) })));
+  const out = () => ready().map(r => Object.assign({}, r, { code: code(r) }));
+  $('#lPrint').onclick = () => labelShare() ? shareLabels(out()) : printLabels(out());
+  if ($('#lPdf')) $('#lPdf').onclick = () => saveLabels(labelPdf(out()));
   draw();
   if (!evVariants().list.length || evVariants().list.some(v => !v.known)) (async () => { while (S._prodSyncing) await new Promise(r => setTimeout(r, 400)); if (evVariants().list.some(v => !v.known)) await syncProducts(true); draw(); })();
+}
+/* A real PDF, one 79 x 26 mm page per sticker. Bars are drawn as shapes so they stay sharp; the text is a picture, so any language works.
+   Built without waiting for anything: phones only open the share menu straight from the tap. */
+function labelPdf(rows) {
+  const PX = 20, K = 72 / 25.4, W = LABEL.w, H = LABEL.h, font = getComputedStyle(document.body).fontFamily;
+  const cv = document.createElement('canvas'); cv.width = W * PX; cv.height = H * PX; const c = cv.getContext('2d');
+  const objs = ['', '']; const add = o => objs.push(o);   // push returns the object's number. 1 = catalog, 2 = page list, filled at the end
+  const pages = [], f = n => +n.toFixed(4);
+  rows.forEach(r => {
+    const g = barGeo(r.code); if (!g) return;
+    const bw = g.n * g.mm, bx = W - 1 - bw, tw = bx - 1 - 3;       // mm: bars on the right, text in what is left
+    c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#000'; c.textBaseline = 'middle';
+    const wrap = (t, size, weight) => {
+      c.font = weight + ' ' + size * PX + 'px ' + font; const out = []; let l = '';
+      String(t).split(/\s+/).forEach(w => { const n = l ? l + ' ' + w : w; if (l && c.measureText(n).width > tw * PX) { out.push(l); l = w; } else l = n; });
+      if (l) out.push(l); return out;
+    };
+    let a, b, st = 4, sv = 3.3, h;
+    for (; ; st -= .25, sv = Math.min(sv, st)) {
+      a = wrap(r.title, st, 700); const wa = Math.max(...a.map(x => c.measureText(x).width)); b = r.vt ? wrap(r.vt, sv, 600) : [];
+      const wb = b.length ? Math.max(...b.map(x => c.measureText(x).width)) : 0;
+      h = a.length * st * 1.2 + (b.length ? 1 + b.length * sv * 1.25 : 0);
+      if ((h <= H - 4 && Math.max(wa, wb) <= tw * PX) || st <= 2) break;
+    }
+    let y = (H - h) / 2; c.textAlign = 'left';
+    c.font = '700 ' + st * PX + 'px ' + font; a.forEach(t => { c.fillText(t, 3 * PX, (y + st * .6) * PX, tw * PX); y += st * 1.2; }); y += 1;
+    c.font = '600 ' + sv * PX + 'px ' + font; b.forEach(t => { c.fillText(t, 3 * PX, (y + sv * .625) * PX, tw * PX); y += sv * 1.25; });
+    c.textAlign = 'center'; c.font = '600 ' + 3.2 * PX + 'px ' + font; c.fillText([...r.code].join('\u200a'), (bx + bw / 2) * PX, 21.4 * PX, bw * PX);
+    const jpg = atob(cv.toDataURL('image/jpeg', .92).split(',')[1]);
+    const img = add('<</Type/XObject/Subtype/Image/Width ' + cv.width + '/Height ' + cv.height + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>\nstream\n' + jpg + '\nendstream');
+    const draw = 'q ' + f(W * K) + ' 0 0 ' + f(H * K) + ' 0 0 cm /I Do Q 0 g ' + g.bars.map(([x, w]) => [f((bx + x * g.mm) * K), f((H - 3 - 16) * K), f(w * g.mm * K), f(16 * K), 're'].join(' ')).join(' ') + ' f';
+    const body = add('<</Length ' + draw.length + '>>\nstream\n' + draw + '\nendstream');
+    for (let i = 0; i < r.n; i++) pages.push(add('<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + f(W * K) + ' ' + f(H * K) + ']/Resources<</XObject<</I ' + img + ' 0 R>>>>/Contents ' + body + ' 0 R>>'));
+  });
+  objs[0] = '<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</PrintScaling/None>>>>';
+  objs[1] = '<</Type/Pages/Count ' + pages.length + '/Kids[' + pages.map(p => p + ' 0 R').join(' ') + ']>>';
+  let d = '%PDF-1.4\n'; const at = objs.map((o, i) => { const n = d.length; d += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return n; }), x = d.length;
+  d += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + at.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size ' + (objs.length + 1) + '/Root 1 0 R>>\nstartxref\n' + x + '\n%%EOF';
+  const u8 = new Uint8Array(d.length); for (let i = 0; i < d.length; i++) u8[i] = d.charCodeAt(i);
+  return new File([u8], 'muhra-labels-' + today() + '.pdf', { type: 'application/pdf' });
+}
+/* Phones and tablets: the browser's own print command does nothing in the home-screen app, so the PDF goes to the share menu. */
+function labelShare() {
+  try { return matchMedia('(pointer:coarse)').matches && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] }); } catch { return false; }
+}
+function saveLabels(file) {
+  const a = document.createElement('a'), u = URL.createObjectURL(file); a.href = u; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60e3);
+}
+async function shareLabels(rows) {
+  const file = labelPdf(rows);
+  try { await navigator.share({ files: [file] }); }
+  catch (x) { if (x.name === 'AbortError') return; console.error('share labels', x); saveLabels(file); }
 }
 /* The labels are printed from this page with everything else hidden: one page per sticker. */
 function printLabels(rows) {
