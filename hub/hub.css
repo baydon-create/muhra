@@ -1289,3 +1289,5 @@ table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
   body.print-labels #labelRoot{display:block}
   #labelRoot .lbl{break-after:page;break-inside:avoid}#labelRoot .lbl:last-child{break-after:auto}
 }
+.evt .evvar{font-size:14px;font-weight:700;color:var(--accent);overflow-wrap:anywhere}
+.evprod{cursor:pointer;background:var(--surface-2)}.evsub{min-height:56px}

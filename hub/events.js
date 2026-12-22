@@ -120,7 +120,8 @@ function evFind(q) {
   return evVariants().list.filter(x => ws.every(w => x.hay.includes(w)));
 }
 const latinDigits = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
-const evByCode = code => (evVariants().codes[latinDigits(code).trim()] || [])[0] || null;
+const evCodeHits = code => evVariants().codes[latinDigits(code).trim()] || [];
+const evByCode = code => { const h = evCodeHits(code); return h.length === 1 ? h[0] : null; };   // a code shared by several variants never picks one by itself
 /* What stays in the warehouse for website orders once every open event has taken its pieces.
    Sold pieces are already off Shopify stock, so only the unsold ones are subtracted. */
 function evLeft(vid) {
@@ -261,7 +262,7 @@ function evDetail(v, e) {
   ({ prep: evPrep, sales: evSalesTab, costs: evCostsTab, count: evCountTab })[S.ev.tab]($('#evBody'), e, c);
 }
 const evThumb = (vid) => { const x = evVar(vid); return '<span class="pth" style="background-image:url(\'' + esc(x && shopImg(x.img, 120) || '') + '\')"></span>'; };
-const evName = r => '<b dir="auto">' + esc(r.title) + '</b>' + (r.vt || r.variant_title ? '<span class="muted small" dir="auto">' + esc(r.vt || r.variant_title) + '</span>' : '');
+const evName = r => '<b dir="auto">' + esc(r.title) + '</b>' + (r.vt || r.variant_title ? '<span class="evvar" dir="auto">' + esc(r.vt || r.variant_title) + '</span>' : '');
 const evStepper = (vid, n, where) => '<span class="stepq" dir="ltr"><button data-qd="-1" data-v="' + esc(vid) + '" aria-label="قلل"' + (n ? '' : ' disabled') + '>−</button><input id="' + where + esc(vid) + '" data-q="' + esc(vid) + '" inputmode="numeric" autocomplete="off" aria-label="الكمية" value="' + (n || 0) + '"><button data-qd="1" data-v="' + esc(vid) + '" aria-label="زوّد">+</button></span>';
 
 /* ───────── TAB: PRODUCTS TO TAKE ───────── */
@@ -460,7 +461,7 @@ async function openScanner(title, onHit) {
     cam = new Html5Qrcode('scanBox', { formatsToSupport: [F.CODE_128, F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_39], verbose: false });
     await cam.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, h) => ({ width: Math.round(w * .88), height: Math.round(Math.min(h * .5, 170)) }) }, code => {
       const now = Date.now(), same = code === last && now - lastAt < 1500; last = code; lastAt = now; if (same) return;
-      const x = evByCode(code), r = x ? onHit(x) : { bad: true, t: 'الباركود ' + code + ' مش لأي منتج' };
+      const x = evByCode(code), r = x ? onHit(x) : { bad: true, t: evCodeHits(code).length ? 'الباركود ' + code + ' على أكتر من لون أو مقاس. اختاره من البحث.' : 'الباركود ' + code + ' مش لأي منتج' };
       if (navigator.vibrate) navigator.vibrate(r.bad ? [60, 60, 60] : 60);
       say(r.t || r, r.bad);
     }, () => {});
@@ -490,7 +491,7 @@ function labelHtml(r) {
   return '<div class="lbl"><div class="lbtext"><b class="' + long + '" dir="auto">' + esc(r.title) + '</b>' + (r.vt ? '<span dir="auto">' + esc(r.vt) + '</span>' : '') + '</div><div class="lbcode">' + barcodeSvg(r.code) + '<i>' + esc(r.code) + '</i></div></div>';
 }
 function openLabels(lines, pick) {
-  const rows = lines.map(l => Object.assign({}, l)); let busy = false, q = '';
+  const rows = lines.map(l => Object.assign({}, l)); let busy = false, q = '', open = '', last = null;
   const code = r => { const x = evVar(r.id); return x ? x.code : ''; };
   const ready = () => rows.filter(r => r.n > 0 && code128(code(r)));
   sheet('<div class="sh"><b class="grow">ليبل الباركود <span class="muted small" dir="ltr">' + LABEL.w + ' × ' + LABEL.h + ' mm</span></b><button class="btn ghost sm" id="x" aria-label="إغلاق">' + ic('x') + '</button></div><div class="sb">' +
@@ -499,16 +500,17 @@ function openLabels(lines, pick) {
   const total = () => { const n = ready().reduce((a, r) => a + r.n, 0), b = $('#lPrint'); b.disabled = !n; b.innerHTML = ic('printer') + ' ' + (n ? 'اطبع ' + cntAr(n, 'ليبل واحد', '2 ليبل', 'ليبل', 'ليبل') : 'مفيش ليبل للطباعة'); };
   const draw = () => {
     const body = $('#lbody'); if (!body) return;
-    const none = rows.filter(r => evVar(r.id) && evVar(r.id).known && !code(r)), first = ready()[0], loading = rows.some(r => evVar(r.id) && !evVar(r.id).known);
+    const none = rows.filter(r => evVar(r.id) && evVar(r.id).known && !code(r)), first = ready().find(r => r.id === last) || ready()[0], loading = rows.some(r => evVar(r.id) && !evVar(r.id).known);
     body.innerHTML = (first ? '<div class="lbprev" aria-label="شكل الليبل">' + labelHtml(Object.assign({}, first, { code: code(first) })) + '</div>' : '') +
       (loading ? '<div class="alert info">جاري تحميل الباركود من Shopify…</div>' : '') +
       (none.length ? '<div class="alert info row wrap"><span class="grow">' + cntAr(none.length, 'منتج واحد', 'منتجين', 'منتجات', 'منتج') + ' من غير باركود. نعمل باركود ونحفظه في Shopify؟</span><button class="btn sm pri" id="lMake"' + (busy ? ' disabled' : '') + '>' + (busy ? 'جاري الحفظ…' : 'اعمل باركود') + '</button></div>' : '') +
-      (rows.length ? '<div class="list" style="margin-top:12px">' + rows.map((r, i) => {
+      (rows.length ? (pick ? '<h2 class="sec">هيتطبع</h2>' : '') + '<div class="list" style="margin-top:12px">' + rows.map((r, i) => {
         const c = code(r), dup = c && evVariants().codes[c].length > 1;
-        return '<div class="evrow">' + evThumb(r.id) + '<span class="grow evt">' + evName(r) + (c ? '<span class="muted small" dir="ltr">' + esc(c) + '</span>' : '<span class="pill soon">' + (evVar(r.id) ? 'من غير باركود' : 'المنتج مش في الكتالوج') + '</span>') + (dup ? '<span class="pill late">نفس الباركود على منتج تاني</span>' : '') + '</span><label class="evback"><span class="muted small">عدد</span><input class="inp num" data-ln="' + i + '" inputmode="numeric" dir="ltr" autocomplete="off" value="' + r.n + '"></label></div>';
-      }).join('') + '</div>' : '<div class="empty" style="margin-top:12px">اختار منتج من البحث فوق.</div>') +
+        return '<div class="evrow">' + evThumb(r.id) + '<span class="grow evt">' + evName(r) + (c ? '<span class="muted small" dir="ltr">' + esc(c) + '</span>' : '<span class="pill soon">' + (evVar(r.id) ? 'من غير باركود' : 'المنتج مش في الكتالوج') + '</span>') + (dup ? '<span class="pill late">نفس الباركود على منتج تاني</span>' : '') + '</span><label class="evback"><span class="muted small">عدد</span><input class="inp num" data-ln="' + i + '" inputmode="numeric" dir="ltr" autocomplete="off" value="' + r.n + '"></label>' + (pick ? '<button class="xbtn" data-lrm="' + i + '" aria-label="شيل">' + ic('x') + '</button>' : '') + '</div>';
+      }).join('') + '</div>' : '<div class="empty" style="margin-top:12px">ابحث عن المنتج، وبعدها حدد العدد قدام كل لون ومقاس.</div>') +
       '<p class="muted small">في شاشة الطباعة: اختار مقاس الورق ' + LABEL.w + ' × ' + LABEL.h + ' مم، من غير هوامش، والمقياس 100%. اطبع ليبل واحد وجرب السكان الأول.</p>';
-    $$('[data-ln]', body).forEach(inp => { inp.onfocus = () => inp.select(); inp.oninput = () => { rows[+inp.dataset.ln].n = Math.min(999, Math.max(0, Math.round(toNum(inp.value)))); total(); }; });
+    $$('[data-ln]', body).forEach(inp => { inp.onfocus = () => inp.select(); inp.oninput = () => { rows[+inp.dataset.ln].n = Math.min(999, Math.max(0, Math.round(toNum(inp.value)))); total(); }; inp.onchange = () => { const r = rows[+inp.dataset.ln]; if (pick) setN(r.id, r.n); }; });
+    $$('[data-lrm]', body).forEach(b => b.onclick = () => setN(rows[+b.dataset.lrm].id, 0));
     if ($('#lMake')) $('#lMake').onclick = async () => {
       busy = true; draw();
       try {
@@ -525,11 +527,35 @@ function openLabels(lines, pick) {
     };
     total();
   };
-  if (pick) $('#lq').oninput = () => {
-    q = $('#lq').value; const hits = evFind(latinDigits(q)).slice(0, 25);
-    $('#lres').innerHTML = q.trim() ? '<div class="list evres">' + (hits.map(x => '<button class="evrow" data-ladd="' + esc(x.id) + '">' + evThumb(x.id) + '<span class="grow evt">' + evName(x) + '</span>' + ic('plus') + '</button>').join('') || '<div class="pad muted small">مفيش منتج بالاسم ده</div>') + '</div>' : '';
-    $$('[data-ladd]', $('#lres')).forEach(b => b.onclick = () => { const x = evVar(b.dataset.ladd), r = rows.find(y => y.id === x.id); if (r) r.n++; else rows.unshift({ id: x.id, title: x.title, vt: x.vt, n: 1 }); draw(); });
+  const nOf = id => { const r = rows.find(y => y.id === id); return r ? r.n : 0; };
+  const setN = (id, n) => {
+    n = Math.min(999, Math.max(0, Math.round(n) || 0));
+    const at = rows.findIndex(y => y.id === id);
+    if (!n) { if (at >= 0) rows.splice(at, 1); }
+    else if (at >= 0) rows[at].n = n;
+    else { const x = evVar(id); rows.unshift({ id: x.id, title: x.title, vt: x.vt, n }); }
+    if (n) last = id;
+    res(); draw();
   };
+  /* Product first, then every colour and size of it with its own count, so nothing is ever chosen for you. */
+  const res = () => {
+    const box = $('#lres'); if (!box) return;
+    const groups = [];
+    evFind(latinDigits(q)).forEach(x => { const g = groups.find(y => y.pid === x.pid); if (g) g.vs.push(x); else groups.push({ pid: x.pid, title: x.title, vs: [x] }); });
+    const st = box.firstElementChild ? box.firstElementChild.scrollTop : 0;
+    const line = (x, one) => '<div class="evrow evsub">' + (one ? evThumb(x.id) : '') + '<span class="grow evt">' + (one ? evName(x) : '<b class="evvar" dir="auto">' + esc(x.vt || x.title) + '</b>') + '<span class="muted small"><bdi>' + esc(x.code || 'من غير باركود') + '</bdi>' + (x.stock == null ? '' : ' · مخزون ' + x.stock) + '</span></span>' + evStepper(x.id, nOf(x.id), 'lv') + '</div>';
+    const group = g => {
+      if (g.vs.length === 1) return line(g.vs[0], true);
+      const on = groups.length === 1 || open === g.pid, picked = g.vs.reduce((a, x) => a + nOf(x.id), 0);
+      return '<button class="evrow evprod" data-lopen="' + esc(g.pid) + '" aria-expanded="' + on + '">' + evThumb(g.vs[0].id) + '<span class="grow evt"><b dir="auto">' + esc(g.title) + '</b><span class="muted small">' + (on ? 'حدد العدد قدام اللون والمقاس' : 'اضغط واختار من ' + g.vs.length + ' لون / مقاس') + '</span></span>' + (picked ? '<span class="pill okp">' + picked + '</span>' : '') + '</button>' + (on ? g.vs.map(x => line(x)).join('') : '');
+    };
+    box.innerHTML = !q.trim() ? '' : !groups.length ? '<div class="pad muted small">' + (S.products.length ? 'مفيش منتج بالاسم ده' : 'جاري تحميل المنتجات…') + '</div>' : '<div class="list evres">' + groups.slice(0, 40).map(group).join('') + (groups.length > 40 ? '<div class="muted small pad">فيه منتجات كمان. اكتب كلمة زيادة.</div>' : '') + '</div>';
+    if (box.firstElementChild) box.firstElementChild.scrollTop = st;
+    $$('[data-lopen]', box).forEach(b => b.onclick = () => { open = open === b.dataset.lopen ? '' : b.dataset.lopen; res(); });
+    $$('[data-qd]', box).forEach(b => b.onclick = () => setN(b.dataset.v, nOf(b.dataset.v) + +b.dataset.qd));
+    $$('[data-q]', box).forEach(i => { i.onfocus = () => i.select(); i.onchange = () => setN(i.dataset.q, toNum(i.value)); i.onkeydown = k => { if (k.key === 'Enter') i.blur(); }; });
+  };
+  if (pick) $('#lq').oninput = () => { q = $('#lq').value; debounce('lq', res, 120); };
   $('#lPrint').onclick = () => printLabels(ready().map(r => Object.assign({}, r, { code: code(r) })));
   draw();
   if (!evVariants().list.length || evVariants().list.some(v => !v.known)) (async () => { while (S._prodSyncing) await new Promise(r => setTimeout(r, 400)); if (evVariants().list.some(v => !v.known)) await syncProducts(true); draw(); })();
