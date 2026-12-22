@@ -47,6 +47,7 @@ const ROUTES = [
   { k: 'calendar', n: 'التقويم', ic: 'cal', g: 'work' },
   { k: 'products', n: 'المنتجات', ic: 'bag', g: 'work' },
   { k: 'tasks', n: 'المهام', ic: 'tasks', g: 'work' },
+  { k: 'events', n: 'البازارات', ic: 'store', g: 'work' },
   { k: 'briefs', n: 'البريفات', ic: 'crown', g: 'work' },
   { k: 'chat', n: 'الشات', ic: 'chat', g: 'work' },
   { k: 'intel', n: 'المنافسين', ic: 'intel', g: 'research' },
@@ -65,6 +66,7 @@ const ROUTES = [
 ];
 const RM = Object.fromEntries(ROUTES.map(r => [r.k, r]));
 const routeShown = r => !!r && ((r.g !== 'finance' && r.k !== 'audit') || isAdmin()) &&   // money screens, log & trash: admins only (the tables are locked the same way)
+  (r.k !== 'events' || (typeof canEvents === 'function' && canEvents())) &&   // bazaars: admins and members with can_events
   (r.k !== 'studio' || !!(S.studio && S.studio.ok));                  // Maha Studio: studio members only (private cards are locked the same way)
 const GROUPS = { work: 'الشغل', research: 'الأبحاث', ops: 'التشغيل', finance: 'المالية' };
 const MOBILE_TABS = ['home', 'content', 'tasks', 'chat'];
@@ -271,7 +273,7 @@ function recStop(folder) {
 
 /* ───────── DATA ───────── */
 async function loadTeam() {
-  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve,active,suspended_at,kind').order('created_at');
+  const { data: t, error } = await sb.from('team_members').select('id,name,title,role,color,initials,user_id,can_approve,can_events,active,suspended_at,kind').order('created_at');
   if (error) throw error;
   // S.team: active members (pickers, mentions, notifications). S.suspended: suspended members. S.former: removed
   // members (archived). All of them, plus system senders (n8n, Shopify), stay in S.teamMap so past work keeps its name.
@@ -416,6 +418,7 @@ const ICONS = {
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   bag: '<path d="M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  store: '<path d="M4 10v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10"/><path d="M3 9l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M10 21v-6h4v6"/>',
   bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -489,12 +492,12 @@ const assigneesOf = t => (Array.isArray(t.assigned_to) ? t.assigned_to : [t.assi
 
 const SUBS = {
   home: '', content: '٥ خطوات من الفكرة للنشر. كل خطوة بتخلص كلها قبل اللي بعدها', studio: 'محتوى صاحبة البراند من غير وش: الكروت الخاصة بأعضاء الاستوديو بس', calendar: 'خطة النشر والأيام الفاضية', products: 'منتجات Shopify وصورها، مربوطة بالمحتوى والمهام', tasks: 'مهام الفريق بالحالة والأولوية',
-  briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
+  events: 'جهّز البضاعة، اطبع الباركود، تابع مبيعات POS والمصاريف، واجرد الراجع', briefs: 'تعليمات صاحبة البراند والإدارة للفريق', chat: 'شات الفريق', intel: 'رصد المنافسين وأفضل بوستاتهم', ugc: 'متابعة صنّاع المحتوى',
   ads: 'إعلانات المنافسين من إضافة Adlumi', ideas: 'أفكار سريعة من أبحاث المنافسين', publish: 'طابور النشر التلقائي من Google Drive',
   tools: 'ضغط الصور والفيديو وإرفاقها بالكروت', stats: 'أرقام الأسبوع وأداء الفريق', audit: 'مين عمل إيه، والمحذوفات آخر 30 يوم', team: 'الحساب، الإشعارات، والأعضاء',
   finance: 'قائمة الدخل الشهرية: المبيعات، تكلفة البضاعة، المصروفات وصافي الربح', expenses: 'كل مصروفات البراند بالتصنيف والميزانية', cashflow: 'كل جنيه داخل وخارج: الحسابات، التحصيل، المصروفات والتحويلات', payroll: 'مرتبات الفريق، العمولات، السلف والخصومات'
 };
-const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد', cashmove: 'حركة فلوس' };
+const NEW_LBL = { content: 'فكرة جديدة', task: 'مهمة جديدة', brief: 'بريف جديد', expense: 'مصروف جديد', employee: 'موظف جديد', cashmove: 'حركة فلوس', event: 'بازار جديد' };
 const MOD_K = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K';
 function renderShell() {
   $('#app').innerHTML =
@@ -702,6 +705,7 @@ function fabFor() {
   if ((S.route === 'expenses' || S.route === 'finance') && isAdmin()) return 'expense';
   if (S.route === 'payroll' && isAdmin()) return 'employee';
   if (S.route === 'cashflow' && isAdmin()) return 'cashmove';
+  if (S.route === 'events' && !S.routeArg) return 'event';
   return null;
 }
 function fabAction() {
@@ -712,6 +716,7 @@ function fabAction() {
   else if (f === 'expense') openExpense();
   else if (f === 'employee') openEmployee();
   else if (f === 'cashmove') openCashMove();
+  else if (f === 'event') openEventForm();
 }
 const canBrief = () => isApprover() || isAdmin();
 

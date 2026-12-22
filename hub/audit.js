@@ -12,11 +12,11 @@ const AU_TBL = {
   hq_fin_accounts: 'حساب فلوس', hq_fin_sales: 'مبيعات شهر', hq_fin_settings: 'إعدادات المالية', team_members: 'عضو فريق', profiles: 'صورة عضو',
   ci_competitors: 'حساب منافس / كريتور', ci_posts: 'بوست منافس', ci_snapshots: 'أرقام منافس يومية', ci_post_stats: 'أرقام بوست',
   ugc_creators: 'كريتور', ugc_outreach: 'تواصل مع كريتور', ugc_applications: 'طلب كريتور', ugc_discover: 'كريتور مقترح', ugc_settings: 'إعدادات UGC',
-  crm_customers: 'عميل'
+  crm_customers: 'عميل', hq_events: 'بازار', hq_event_items: 'منتج في بازار'
 };
 const AU_GROUPS = {
   content: ['hq_content', 'hq_comments', 'hq_activity', 'hq_shoots', 'hq_shoot_budget', 'hq_studio_posts', 'hq_studio_ideas', 'hq_studio_members'],
-  work: ['tasks', 'comments', 'edit_requests', 'maha_briefs', 'brief_comments', 'chat'],
+  work: ['tasks', 'comments', 'edit_requests', 'maha_briefs', 'brief_comments', 'chat', 'hq_events', 'hq_event_items'],
   money: ['hq_fin_cash', 'hq_fin_expenses', 'hq_fin_payroll', 'hq_fin_employees', 'hq_fin_accounts', 'hq_fin_sales', 'hq_fin_settings'],
   team: ['team_members', 'profiles'],
   research: ['ci_competitors', 'ugc_creators', 'ugc_outreach', 'ugc_applications', 'ugc_discover', 'ugc_settings', 'hq_ads', 'crm_customers']
@@ -32,7 +32,7 @@ const AU_FIELD = {
   approved_at: 'وقت الموافقة', posted_at: 'وقت النشر', post_url: 'رابط البوست', drive_link: 'رابط درايف', edit_link: 'رابط المونتاج',
   files: 'الملفات', attachments: 'المرفقات', links: 'الروابط', subtasks: 'المهام الفرعية', pinned: 'مثبتة', private: 'خاص',
   base: 'المرتب الأساسي', bonus: 'مكافأة', commission: 'عمولة', paid_on: 'تاريخ الصرف', period: 'الشهر', photo_url: 'الصورة',
-  suspended_at: 'وقت الإيقاف', suspended_by: 'أوقفه', title_ar: 'العنوان', gates: 'الخطوات المقفولة', publish: 'بيانات النشر', shots: 'اللقطات'
+  suspended_at: 'وقت الإيقاف', suspended_by: 'أوقفه', title_ar: 'العنوان', qty: 'الكمية', packed: 'اتعبّى', returned_qty: 'رجع', starts_on: 'أول يوم', ends_on: 'آخر يوم', place: 'المكان', closed_at: 'اتقفل', gates: 'الخطوات المقفولة', publish: 'بيانات النشر', shots: 'اللقطات'
 };
 const AU_VERB = {
   INSERT: 'أضاف', UPDATE: 'عدّل', DELETE: 'حذف', RESTORE: 'استرجع', member_create: 'أضاف عضو', member_update: 'عدّل بيانات عضو',

@@ -65,7 +65,7 @@ const Q = `query($after: String) {
       compareAtPriceRange { maxVariantCompareAtPrice { amount } }
       media(first: 25) { nodes { mediaContentType alt ... on MediaImage { image { url width height } } preview { image { url } } } }
       collections(first: 10) { nodes { title } }
-      variants(first: 50) { nodes { id title price sku inventoryQuantity } }
+      variants(first: 50) { nodes { id title price sku barcode inventoryQuantity } }
     }
   }
 }`;
@@ -97,7 +97,7 @@ function row(p: any) {
     image: images[0]?.url ?? null,
     images,
     // deno-lint-ignore no-explicit-any
-    variants: (p.variants?.nodes ?? []).map((v: any) => ({ id: tail(v.id), title: v.title, price: n(v.price), sku: v.sku, inventory: v.inventoryQuantity })),
+    variants: (p.variants?.nodes ?? []).map((v: any) => ({ id: tail(v.id), title: v.title, price: n(v.price), sku: v.sku, barcode: v.barcode || null, inventory: v.inventoryQuantity })),
     url: p.onlineStoreUrl || `https://www.muhrastore.com/products/${p.handle}`,
     shopify_updated_at: p.updatedAt,
     synced_at: new Date().toISOString(),

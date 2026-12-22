@@ -9,6 +9,7 @@ Redeploy one with `supabase functions deploy <name>`; add `--no-verify-jwt` wher
 |---|---|---|
 | ci-thumbs | 3 | no |
 | cod-api | 15 | no |
+| events-shopify | 1 | no |
 | ig-tiktok-sync | 4 | no |
 | link-preview | 3 | yes |
 | meta-token-refresh | 3 | no |
@@ -17,7 +18,7 @@ Redeploy one with `supabase functions deploy <name>`; add `--no-verify-jwt` wher
 | send-push | 40 | yes |
 | shopify-lookup | 18 | yes |
 | shopify-oauth-callback | 10 | yes |
-| shopify-products | 2 | yes |
+| shopify-products | 3 | yes |
 | shopify-proxy | 18 | no |
 | shopify-sales | 9 | no |
 | team-admin | 8 | yes |

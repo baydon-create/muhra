@@ -30,6 +30,8 @@ const EXP_CATS = [
   { k: 'equipment', n: 'معدات وأجهزة', g: 'ops' },
   { k: 'transport', n: 'مواصلات ومشاوير', g: 'ops' },
   { k: 'legal', n: 'محاسب ورسوم حكومية (من غير ضريبة الدخل)', g: 'ops' },
+  { k: 'booth', n: 'إيجار مكان في بازار / معرض', g: 'ops' },
+  { k: 'event_staff', n: 'عمالة البازار (يومية)', g: 'ops' },
   { k: 'misc', n: 'متنوع', g: 'ops' }
 ];
 const ECM = Object.fromEntries(EXP_CATS.map(c => [c.k, c]));
