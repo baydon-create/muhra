@@ -201,6 +201,7 @@ tr.own.clickable:hover td{background:var(--brand-soft)}
 .period{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:10px 12px;margin-bottom:18px}
 .period .seg{flex-wrap:wrap}
 .period select,.period input[type=date]{padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--paper);font-size:13px}
+@supports (-webkit-touch-callout:none){.period input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;direction:ltr}}
 .period select.on{border-color:var(--brand);background:var(--brand);color:var(--on-brand)}
 .period .custom{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .period .range{margin-inline-start:auto;font-size:13px;color:var(--muted)}
@@ -419,7 +420,7 @@ a.post{text-decoration:none}
   .macct{grid-column:1/-1;margin-top:4px;width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:14px}
   .side .credit{display:none}
   .main{padding:20px 16px 60px}
-  .grid2{grid-template-columns:1fr}
+  .grid2{grid-template-columns:minmax(0,1fr)}
   .kpis{grid-template-columns:repeat(2,1fr)}
   .add-form{grid-template-columns:1fr}
   .fmt-row{grid-template-columns:70px 1fr 56px 64px;gap:8px}

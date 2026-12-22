@@ -44,7 +44,7 @@ function viewTeam(v) {
   const row = m => '<div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line)">' + av(m.id, true) +
     '<div class="grow"><div style="font-weight:700">' + esc(m.name) + (m.id === S.me.id ? ' <span class="muted small">(أنت)</span>' : '') + '</div>' +
     '<div class="muted small"><span dir="ltr">' + esc(m.id) + '</span>' + (m.title ? ' · ' + esc(m.title) : '') + '</div>' +
-    '<div class="row wrap" style="gap:4px;margin-top:3px">' + (m.role === 'admin' ? '<span class="pill">مدير</span>' : '<span class="pill" style="opacity:.7">عضو</span>') + (m.can_approve ? '<span class="pill okp">يوافق على المحتوى</span>' : '') + pushPill(m.id) + '</div></div>' +
+    '<div class="row wrap" style="gap:4px;margin-top:3px">' + (m.role === 'admin' ? '<span class="pill">مدير</span>' : '<span class="pill">عضو</span>') + (m.can_approve ? '<span class="pill okp">يوافق على المحتوى</span>' : '') + pushPill(m.id) + '</div></div>' +
     (admin ? '<button class="btn sm" data-edit="' + esc(m.id) + '">تعديل</button>' : '') + '</div>';
   const srow = m => '<div class="row" style="padding:10px 12px;border-bottom:1px solid var(--line);opacity:.75">' + av(m.id, true) +
     '<div class="grow"><div style="font-weight:700">' + esc(m.name) + '</div>' +

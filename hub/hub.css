@@ -9,7 +9,7 @@
 :root{
   --page:#E9F0EF;--surface:#FFFFFF;--surface-2:#F4F8F7;--surface-3:#E8EFEE;
   --line:#DCE6E4;--line-2:#BFCECB;
-  --ink:#10201F;--ink-2:#344846;--muted:#556866;--faint:#6B7D7B;
+  --ink:#10201F;--ink-2:#344846;--muted:#556866;--faint:#5F716F;
   --brand:#0B4F4B;--brand-h:#0E6660;--on-brand:#FFFFFF;--brand-50:#E3F1EF;--brand-100:#C9E3E0;
   --cta:#CF4420;--cta-h:#B53816;--on-cta:#FFFFFF;
   --h-work:#0B6E69;--h-research:#97307F;--h-ops:#2557C9;--h-finance:#A15300;
@@ -212,7 +212,7 @@ nav.bottom .dot{position:absolute;top:5px;left:50%;margin-left:7px;min-width:16p
 .chip,.stab{flex:none;height:32px;padding:0 12px;border:1px solid var(--line);background:var(--surface);border-radius:999px;font-size:13px;font-weight:500;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background-color .15s var(--ease),border-color .15s var(--ease),color .15s var(--ease)}
 .chip:hover,.stab:hover{border-color:var(--line-2);background:var(--surface-2);color:var(--ink)}
 .chip.on,.stab.on{background:var(--fill);border-color:var(--fill);color:var(--on-fill);font-weight:600}
-.chip .c{font-size:11.5px;opacity:.65}
+.chip .c{font-size:11.5px;opacity:.85}
 .stabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 10px}
 .stab i{font-style:normal;font-size:11px;font-weight:600;opacity:.7}
 .stab.cur{border-color:var(--accent)}
@@ -371,7 +371,7 @@ table.tb tbody tr:hover{background:var(--surface-2)}
 .ltabs button{height:40px;padding:0 12px;border:0;background:none;font:500 13.5px/1 var(--font);color:var(--muted);box-shadow:inset 0 0 0 var(--accent);white-space:nowrap;transition:color .15s var(--ease)}
 .ltabs button:hover{color:var(--ink)}
 .ltabs button.on{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
-.ltabs .c{color:var(--faint);font-size:12px;margin-inline-start:3px}
+.ltabs .c{color:var(--muted);font-size:12px;margin-inline-start:3px}
 .ltabs select{flex:none;margin-bottom:4px}
 .btn.more{display:flex;margin:14px auto 0;width:100%;max-width:320px}
 
@@ -485,11 +485,11 @@ details.legacy>summary{cursor:pointer;color:var(--muted);font-weight:600}
 .plan button:hover{background:rgba(255,255,255,.18)}
 .plan .no{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 14px/1 var(--disp);background:#FFC56B;color:#0A2B29}
 .plan b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.plan small{display:block;font-size:12px;color:#BFDCD8}
+.plan small{display:block;font-size:12px;color:#E9F6F4}
 .plan .grow{min-width:0}
 @media(min-width:1000px){.hero .hdate{display:none}}
-@media(max-width:1100px){.hero{grid-template-columns:1fr}}
-@media(max-width:760px){.hero{padding:20px 16px 16px;border-radius:20px;gap:16px}.plan{grid-template-columns:1fr;gap:8px}.now{padding:12px;gap:12px}.now .im{width:84px;min-height:108px}.now .t{font-size:16px}.now .btn{width:100%}}
+@media(max-width:1100px){.hero{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.hero{padding:20px 16px 16px;border-radius:20px;gap:16px}.plan{grid-template-columns:minmax(0,1fr);gap:8px}.now{padding:12px;gap:12px}.now .im{width:84px;min-height:108px}.now .t{font-size:16px}.now .btn{width:100%}}
 
 /* The page banner: what needs doing here, and one button that goes to it */
 .guide{margin:16px auto 0;width:calc(100% - var(--gut)*2);max-width:calc(1360px - var(--gut)*2);display:flex;align-items:center;gap:16px;flex:none;min-height:80px;padding:14px 18px;border-radius:18px;color:#fff;background:linear-gradient(100deg,var(--g1),var(--g2));
@@ -513,13 +513,13 @@ body:has(#guide:not(.hidden)){--guide-h:80px}
 
 .hgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:0 28px;align-items:start}
 .hgrid>div>h2.sec:first-child{margin-top:28px}
-@media(max-width:1180px){.hgrid{grid-template-columns:1fr}.hgrid>div+div>h2.sec:first-child{margin-top:32px}}
+@media(max-width:1180px){.hgrid{grid-template-columns:minmax(0,1fr)}.hgrid>div+div>h2.sec:first-child{margin-top:32px}}
 .appr{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px}
 .appr .ccard{padding:12px;align-items:stretch;gap:14px;position:relative}
 .appr .ccard:hover{border-color:var(--line-2);box-shadow:var(--shadow-h)}
 .appr .thumb{width:92px;height:auto;min-height:124px;border-radius:10px}
 .appr .ccard .grow{display:flex;flex-direction:column}
-.appr .ccard .row{margin-top:auto!important;padding-top:10px}
+.appr .ccard .row{flex-wrap:wrap;margin-top:auto!important;padding-top:10px}
 .appr .ccard>.av{align-self:flex-start}
 /* The publishing week: what goes out each day, as pictures */
 .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
@@ -703,7 +703,7 @@ body[data-route="team"] main#view,body[data-route="audit"] main#view{max-width:8
 .msg.mine .mb{background:var(--brand);color:var(--on-brand);border-end-start-radius:16px;border-end-end-radius:5px}
 .msg.mine .mb a,.msg.mine .mention{color:inherit;text-decoration:underline}
 .msg .who{font-size:12.5px;font-weight:600;color:var(--accent-ink);margin-bottom:1px}
-.msg .tm{font-size:11px;opacity:.65;margin-top:1px;text-align:left}
+.msg .tm{font-size:11px;opacity:.8;margin-top:1px;text-align:left}
 @media(min-width:1000px){
   body[data-route="chat"] main#view{padding:0;max-width:none;min-height:0;display:flex}
   .chat{border:0;border-radius:0;height:auto;flex:1;min-height:0}
@@ -713,7 +713,12 @@ body[data-route="team"] main#view,body[data-route="audit"] main#view{max-width:8
 }
 
 /* ───────── SIGN IN ───────── */
-.login{flex:1;width:100%;min-height:100vh;display:grid;grid-template-rows:minmax(150px,26vh) 1fr;background:var(--surface)}
+.splash{flex:1;width:100%;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:24px;background:var(--surface)}
+.splash .login-logo{width:min(210px,58vw);margin:0}
+.splash-bar{display:block;position:relative;overflow:hidden;width:120px;height:3px;border-radius:3px;background:var(--surface-3)}
+.splash-bar::after{content:"";position:absolute;inset:0;width:45%;border-radius:3px;background:var(--brand);animation:splash 1.2s ease-in-out infinite alternate}
+@keyframes splash{from{left:0}to{left:55%}}
+.login{flex:1;width:100%;min-height:100vh;display:grid;background:var(--surface)}
 .login .art{background:linear-gradient(150deg,#0F6F69,#0A3634 70%);position:relative;overflow:hidden}
 .login .art svg{position:absolute;width:min(112%,560px);left:50%;bottom:28px;translate:-50% 0}
 @media(min-width:900px){.login .art,.login .box{grid-row:1}.login .box{grid-column:1}}
@@ -723,6 +728,7 @@ body[data-route="team"] main#view,body[data-route="audit"] main#view{max-width:8
 .login .box>.muted{margin:0 0 20px}
 .login form.card{border:0;padding:0;box-shadow:none;background:none}
 .login .inp{height:46px}.login .btn.pri{height:46px;font-size:14.5px}
+@media(max-width:899.98px){.login .art{display:none}.login .box{padding-top:calc(56px + env(safe-area-inset-top))}.login .login-logo{width:190px;margin:0 auto 40px}}
 @media(min-width:900px){
   .login{grid-template:1fr/minmax(420px,1fr) 1.25fr;padding:10px}
   .login .box{align-self:center}
@@ -852,7 +858,6 @@ table.tb tfoot td{padding:10px 12px;border-top:1px solid var(--line-2);backgroun
 .prail .done .pn{background:var(--ok-bg);color:var(--ok)}
 .prail .cur{color:var(--ink)}
 .prail .cur .pn{background:var(--accent);color:var(--surface)}
-.prail .next{opacity:.75}
 .prail button.on{background:var(--surface-3)}
 .spanel2{border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
 .sphead{display:flex;gap:10px;align-items:center;margin-bottom:6px}
@@ -879,9 +884,15 @@ a.roval{color:var(--accent-ink)}
 .pubrow.edit{flex-direction:column;align-items:stretch}
 .pubrow.live{background:var(--ok-bg);border-color:transparent}
 .pubin{display:grid;grid-template-columns:150px 1fr auto;gap:6px}
-@media(max-width:600px){.pubin{grid-template-columns:1fr}}
+@media(max-width:600px){.pubin{grid-template-columns:minmax(0,1fr)}}
+.pubin>*,.g2>*,.g3>*{min-width:0}
+.alert+details.cdet{margin-top:12px}
 .attach{margin-top:10px}
 .btn.soft{background:var(--surface-2);border-color:transparent}
+/* main step button while something is still missing: tinted, with dark text on it */
+.btn.pri.soft{background:var(--brand-50);border-color:var(--brand-100);color:var(--brand)}
+.btn.pri.soft:hover{background:var(--brand-100);border-color:var(--brand)}
+.sheet .sf .btn.soft{height:auto;min-height:42px;padding-block:6px;white-space:normal}
 
 /* @ list in comment and chat boxes */
 .mpop{display:flex;flex-direction:column;max-height:228px;overflow-y:auto;background:var(--surface);border:1px solid var(--line-2);border-radius:12px;box-shadow:var(--shadow-pop);padding:4px;margin:8px 0 4px}
@@ -1082,7 +1093,7 @@ table.slip-t td.n{text-align:left;font-variant-numeric:tabular-nums}
 table.slip-t tr.sec th{background:#F5F0EB;font-weight:700}
 table.slip-t tr.sub th,table.slip-t tr.sub td{font-weight:700}
 table.slip-t tr.grand th,table.slip-t tr.grand td{font-weight:800;font-size:16px;border-top:2px solid #1C1410}
-.slip-sign{display:flex;justify-content:space-between;margin-top:36px;font-size:12px;color:#6B5D53}
+.slip-sign{display:flex;flex-wrap:wrap;gap:28px 12px;justify-content:space-between;margin-top:36px;font-size:12px;color:#6B5D53}
 .slip-sign span{border-top:1px solid #9A8B80;padding-top:6px;min-width:140px;text-align:center}
 
 /* Print: statements and payslips */
@@ -1186,10 +1197,17 @@ table.pl tr.old th,table.pl tr.old td{background:var(--bad-bg)}
 @media (hover:none) and (pointer:coarse){
   input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select{font-size:16px!important}
 }
+/* iPhone draws date and month fields with its own control, which ignores our width and height and pushed the
+   box out over its card. Without that look they are sized like every other field. The value is a Latin
+   date ("12 Nov 2026"), so it reads left to right. */
+@supports (-webkit-touch-callout:none){
+  input[type=date],input[type=month],input[type=time]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;direction:ltr;text-align:right}
+  input::-webkit-date-and-time-value{text-align:right;margin:0;min-height:1.4em}
+}
 /* Phones: 100vh includes the space under the browser's address bar, which pushed the chat box,
    embedded tools and the bottom of sheets off screen. dvh is the height you can actually see. */
 @supports (height:100dvh){
-  #app,.shell,.login{min-height:100dvh}
+  #app,.shell,.login,.splash{min-height:100dvh}
   .sheet{max-height:94dvh}
   #frames{height:calc(100dvh - var(--top-h) - var(--nav-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
   .chat{height:calc(100dvh - var(--top-h) - var(--nav-h) - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}

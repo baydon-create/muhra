@@ -115,7 +115,7 @@ const weekStart = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.ge
 function toast(msg, ms = 2200) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
 function av(id, lg, sm) {
   const m = S.teamMap[id], cls = 'av' + (lg ? ' lg' : '') + (sm ? ' sm' : '');
-  if (!m) return '<span class="' + cls + '" style="background:#B9AEA4" title="' + esc(nameOf(id)) + '">?</span>';
+  if (!m) return '<span class="' + cls + '" style="background:#6F6259" title="' + esc(nameOf(id)) + '">?</span>';
   const ph = S.photos[id];
   return '<span class="' + cls + '" title="' + esc(m.name) + '" style="background-color:' + esc(m.color || '#5C3D2E') + (ph ? ';background-image:url(\'' + esc(ph) + '\')' : '') + '">' + (ph ? '' : esc(m.initials || m.name[0])) + '</span>';
 }
@@ -336,6 +336,11 @@ async function updateItem(id, patch, silent) {
 const HORSESHOE = '<svg viewBox="0 0 600 640" fill="none"><path fill="#F2A541" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#FFD08A" stroke-width="2" d="M112 40C34 210 28 604 300 604S566 210 488 40h-92c56 170 62 446-96 446S148 210 204 40z"/><path stroke="#C8761A" stroke-width="24" stroke-linecap="round" d="M156 62C92 226 88 545 300 545S508 226 444 62"/><g fill="#0A3634"><rect x="129" y="125" width="9" height="28" rx="2" transform="rotate(12 133 139)"/><rect x="462" y="125" width="9" height="28" rx="2" transform="rotate(-12 467 139)"/><rect x="116" y="205" width="9" height="28" rx="2" transform="rotate(5 120 219)"/><rect x="475" y="205" width="9" height="28" rx="2" transform="rotate(-5 480 219)"/><rect x="113" y="289" width="9" height="28" rx="2" transform="rotate(-3 118 303)"/><rect x="478" y="289" width="9" height="28" rx="2" transform="rotate(3 482 303)"/><rect x="124" y="369" width="9" height="28" rx="2" transform="rotate(-13 128 383)"/><rect x="467" y="369" width="9" height="28" rx="2" transform="rotate(13 472 383)"/></g></svg>';
 function loginShell(inner) {
   $('#app').innerHTML = '<div class="login"><div class="art" aria-hidden="true">' + HORSESHOE + '</div><div class="box"><span class="login-logo"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true"></span>' + inner + '</div></div>';
+}
+/* Opening screen while the session is checked. index.html already holds the same markup, so normally there is nothing to draw. */
+function splash() {
+  if ($('#app .splash')) return;
+  $('#app').innerHTML = '<div class="splash" role="status"><span class="login-logo"><img class="lg-dk" src="assets/muhra-logo.png" alt="Muhra" width="701" height="140"><img class="lg-lt" src="assets/muhra-logo-light.png" alt="" aria-hidden="true" width="701" height="140"></span><i class="splash-bar" aria-hidden="true"></i><span class="sr">جاري التحميل…</span></div>';
 }
 function renderLogin(err) {
   loginShell('<h1>أهلاً بيك</h1><p class="muted">سجّل دخولك عشان تكمل شغلك مع الفريق.</p><form id="lf" class="card" autocomplete="on">' +
@@ -797,7 +802,7 @@ setInterval(() => { if (S.me && !document.hidden) checkStillMember(); }, 120000)
 
 /* ───────── BOOT ───────── */
 async function boot() {
-  loginShell('<p class="muted">جاري التحميل…</p>');
+  splash();
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return renderLogin();
   afterSignIn();
