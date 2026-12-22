@@ -15,7 +15,7 @@ const EXP_CATS = [
   { k: 'stock', n: 'شراء بضاعة جاهزة', g: 'cogs' },
   { k: 'samples', n: 'عينات وباترونات', g: 'ops' },
   { k: 'packaging', n: 'تغليف وشنط وكروت شكر', g: 'fulfil' },
-  { k: 'shipping', n: 'شحن للعملاء', g: 'fulfil' },
+  { k: 'shipping', n: 'شركة الشحن (توصيل الأوردرات)', g: 'fulfil' },
   { k: 'cod', n: 'رسوم التحصيل (COD)', g: 'fulfil' },
   { k: 'returns_ship', n: 'شحن المرتجعات والاستبدال', g: 'fulfil' },
   { k: 'meta_ads', n: 'إعلانات ميتا (فيسبوك وإنستجرام)', g: 'marketing' },
@@ -192,6 +192,21 @@ function periodName(ym, p) {
   if (p === 'y') return 'يناير – ' + AR_MONTHS[+ym.slice(5) - 1] + ' ' + ym.slice(0, 4);
   return ymName(ym);
 }
+/* Delivery money belongs to the courier, never to Muhra. Whatever customers paid for shipping is booked as a courier
+   cost in the same month, so it adds nothing to gross or net profit. Courier bills typed in as expenses (category
+   'shipping') pay that amount off first, in whatever month they arrive, so nothing is counted twice; only the part
+   above everything customers have paid so far (free shipping, dearer deliveries) is an extra cost on Muhra. */
+function courierBook() {
+  const st = finStart(), paid = {}, bills = {};
+  S.fin.sales.forEach(r => { const m = ymOf(r.month); if (m >= st) paid[m] = (paid[m] || 0) + (+r.shipping_collected || 0); });
+  S.fin.exp.forEach(e => { const m = ymOf(e.spent_on); if (m >= st && e.category === 'shipping') bills[m] = (bills[m] || 0) + (+e.amount || 0); });
+  let p = 0, b = 0, top = 0; const extra = {};
+  [...new Set(Object.keys(paid).concat(Object.keys(bills)))].sort().forEach(m => {
+    p += paid[m] || 0; b += bills[m] || 0;
+    const over = Math.max(top, b - p); extra[m] = over - top; top = over;
+  });
+  return { extra, paid: p, bills: b, owed: Math.max(0, p - b) };
+}
 function finCalc(months) {
   const st = finStart(); months = months.filter(m => m >= st);
   const set = new Set(months), f = S.fin;
@@ -200,17 +215,21 @@ function finCalc(months) {
     orders: sumBy(sales, 'orders'), returned: sumBy(sales, 'returned_orders'), units: sumBy(sales, 'units'), byChannel: {}, byCat: {}, grp: { cogs: 0, fulfil: 0, marketing: 0, ops: 0 } };
   sales.forEach(r => { const c = o.byChannel[r.channel] || (o.byChannel[r.channel] = { net: 0, orders: 0 }); c.net += (+r.gross || 0) - (+r.discounts || 0) - (+r.returns_value || 0); c.orders += +r.orders || 0; });
   f.exp.forEach(e => { if (!set.has(ymOf(e.spent_on))) return; const k = ECM[e.category] ? e.category : 'misc', a = +e.amount || 0; o.byCat[k] = (o.byCat[k] || 0) + a; o.grp[ECM[k].g] += a; });
+  // courier: customers' shipping is o.courier; the shipping category keeps only what Muhra paid on top of it
+  o.courier = o.shipping;
+  const extra = courierBook().extra, own = [...set].reduce((a, m) => a + (extra[m] || 0), 0);
+  o.grp.fulfil += own - (o.byCat.shipping || 0); o.byCat.shipping = own;
   o.payroll = f.pay.filter(p => set.has(ymOf(p.period))).reduce((a, p) => a + payCalc(p).cost, 0);
   o.netSales = o.gross - o.discounts - o.returns; o.revenue = o.netSales + o.shipping;
   // Cost of goods = cost per item (Shopify) x pieces sold and kept. Fabric, workshop and stock purchases go into
   // inventory, so they are listed under the statement but not subtracted again.
   o.cogs = sumBy(sales, 'cogs'); o.cogsMissing = sumBy(sales, 'cogs_missing_units'); o.purchases = o.grp.cogs;
-  o.gp = o.revenue - o.cogs;
+  o.gp = o.revenue - o.courier - o.cogs;
   o.opex = o.grp.fulfil + o.grp.marketing + o.grp.ops + o.payroll;
-  o.ebit = o.gp - o.opex;
+  o.ebit = o.gp - o.opex; o.costs = o.courier + o.cogs + o.opex;
   o.taxRate = +f.cfg.tax_rate || 0; o.tax = o.ebit > 0 ? o.ebit * o.taxRate / 100 : 0; o.net = o.ebit - o.tax;
   o.ads = AD_CATS.reduce((a, k) => a + (o.byCat[k] || 0), 0);
-  o.any = sales.length > 0 || o.cogs > 0 || o.opex > 0 || o.purchases > 0;
+  o.any = sales.length > 0 || o.costs > 0 || o.purchases > 0;
   return o;
 }
 function delta(cur, prev, goodUp = true) {
@@ -241,14 +260,16 @@ function bindFinBar(v, withPeriod) {
 function plRows(c, p) {
   const R = [], line = (k, l, a, b, ind) => R.push({ k, l, a, b, ind }),
     cost = (k, l, a, b, ind) => R.push({ k, l, a: -a, b: -b, ind, cost: true });   // shown as a deduction; "up" means it grew
-  const catLines = g => EXP_CATS.filter(x => x.g === g && ((c.byCat[x.k] || 0) || (p.byCat[x.k] || 0))).forEach(x => cost('line', x.n, c.byCat[x.k] || 0, p.byCat[x.k] || 0, 1));
+  const catLines = g => EXP_CATS.filter(x => x.g === g && ((c.byCat[x.k] || 0) || (p.byCat[x.k] || 0))).forEach(x => cost('line', x.k === 'shipping' ? 'شحن على حساب مهرة (زيادة عن اللي دفعه العملاء)' : x.n, c.byCat[x.k] || 0, p.byCat[x.k] || 0, 1));
   line('sec', 'الإيرادات');
   line('line', 'إجمالي المبيعات', c.gross, p.gross);
   cost('line', 'الخصومات والكوبونات', c.discounts, p.discounts);
   cost('line', 'المرتجعات والقطع الملغية', c.returns, p.returns);
   line('sub', 'صافي المبيعات', c.netSales, p.netSales);
-  line('line', 'مصاريف شحن محصّلة من العملاء', c.shipping, p.shipping);
+  line('line', 'شحن دفعه العملاء (فلوس شركة الشحن)', c.shipping, p.shipping);
   line('total', 'إجمالي الإيرادات', c.revenue, p.revenue);
+  line('sec', 'شركة الشحن');
+  cost('line', 'مصروف شركة الشحن (كل الشحن اللي دفعه العملاء)', c.courier, p.courier, 1);
   line('sec', 'تكلفة البضاعة المباعة');
   cost('line', 'تكلفة القطع المباعة (تكلفة المنتج في Shopify × القطع)', c.cogs, p.cogs, 1);
   cost('sub', 'إجمالي تكلفة البضاعة', c.cogs, p.cogs);
@@ -270,17 +291,21 @@ function costMissingNote(c) {
   return '<div class="alert warn fin-miss">' + ic('alert') + '<div><b>' + c.cogsMissing + ' قطعة اتباعت من غير تكلفة في Shopify</b>، فتكلفة البضاعة أقل من الحقيقة والربح أعلى. افتح المنتج في Shopify وحط «Cost per item»، والقائمة هتتصلح في المزامنة الجاية.' +
     (list.length ? '<ul class="miss-list">' + list.map(x => '<li>' + esc(x.title) + ' <span class="muted">× ' + (+x.units || 0) + '</span></li>').join('') + '</ul>' : '') + '</div></div>';
 }
+function courierNote() {
+  const k = courierBook(); if (!k.paid && !k.bills) return '';
+  return ' من بداية الدفاتر العملاء دفعوا شحن ' + plain(k.paid) + ' ج.م، واتسجل مدفوع لشركة الشحن ' + plain(k.bills) + ' ج.م' + (k.owed ? '، والباقي ' + plain(k.owed) + ' ج.م. لما تدفع لشركة الشحن سجّله في المصروفات على بند «' + ECM.shipping.n + '»، ومش هيتخصم مرتين.' : '.');
+}
 function plTable(c, p) {
   const rows = plRows(c, p);
   const pc = a => c.revenue ? fmtPct(a / c.revenue * 100) : '—';
   return '<div class="card fin-pl"><table class="tb pl"><caption class="sr">قائمة الدخل لفترة ' + esc(periodName(S.fin.ym, S.fin.period)) + '</caption><thead><tr><th scope="col">البند</th><th scope="col" class="n">الفترة دي</th><th scope="col" class="n">% من الإيراد</th><th scope="col" class="n hm">الفترة اللي قبل</th><th scope="col" class="n hm">التغيير</th></tr></thead><tbody>' +
     rows.map(r => r.k === 'sec' ? '<tr class="sec"><th colspan="5" scope="rowgroup">' + r.l + '</th></tr>' :
       '<tr class="' + r.k + (r.ind ? ' ind' : '') + '"><th scope="row">' + esc(r.l) + '</th><td class="n">' + finMoney(r.a, false) + '</td><td class="n pc">' + pc(Math.abs(r.a)) + '</td><td class="n hm">' + finMoney(r.b, false) + '</td><td class="n hm">' + (r.cost ? delta(-r.a, -r.b, false) : delta(r.a, r.b)) + '</td></tr>').join('') +
-    '</tbody></table><div class="muted small fin-note">المبالغ بالجنيه المصري. الأرقام بين قوسين خصم أو خسارة. المرتبات بتتحسب من صفحة المرتبات تلقائي. تكلفة البضاعة من خانة «Cost per item» لكل منتج في Shopify؛ مصاريف الإنتاج والقماش بتدخل المخزون ومش بتتخصم تاني.</div>' + costMissingNote(c) + '</div>';
+    '</tbody></table><div class="muted small fin-note">المبالغ بالجنيه المصري. الأرقام بين قوسين خصم أو خسارة. المرتبات بتتحسب من صفحة المرتبات تلقائي. تكلفة البضاعة من خانة «Cost per item» لكل منتج في Shopify؛ مصاريف الإنتاج والقماش بتدخل المخزون ومش بتتخصم تاني. الشحن اللي العميل بيدفعه بيتسجل كله مصروف لشركة الشحن، فمش بيدخل في الربح.' + courierNote() + '</div>' + costMissingNote(c) + '</div>';
 }
 function finTrend(endYm) {
   const months = Array.from({ length: 6 }, (_, i) => ymAdd(endYm, i - 5)).filter(m => m >= finStart()), n = months.length;
-  const d = months.map(m => { const c = finCalc([m]); return { m, rev: c.revenue, cost: c.cogs + c.opex, net: c.net }; });
+  const d = months.map(m => { const c = finCalc([m]); return { m, rev: c.revenue, cost: c.costs, net: c.net }; });
   const hi = Math.max(1, ...d.map(x => Math.max(x.rev, x.cost, x.net))), lo = Math.min(0, ...d.map(x => x.net));
   const W = 600, H = 210, pt = 12, pb = 30, ch = H - pt - pb, cw = W / n, y = v => pt + (hi - v) / (hi - lo) * ch, z = y(0);
   let g = '<line x1="0" x2="' + W + '" y1="' + z + '" y2="' + z + '" class="zero"/>';
@@ -307,7 +332,7 @@ function finChecks(c) {
   add(mk <= 20 ? 'ok' : mk <= 30 ? 'warn' : 'bad', 'التسويق ' + fmtPct(mk) + ' من الإيراد', '15–25% طبيعي في مرحلة النمو. أعلى من 30% لفترة طويلة بياكل الربح.');
   if (c.ads) { const mer = c.netSales / c.ads; add(mer >= 4 ? 'ok' : mer >= 2.5 ? 'warn' : 'bad', 'العائد على الإعلانات ' + mer.toFixed(1) + 'x', 'صافي المبيعات ÷ صرف إعلانات ميتا وتيك توك. أقل من 2.5x غالبًا معناه خسارة بعد تكلفة البضاعة والشحن.'); }
   if (c.payroll) { const pr = c.payroll / c.revenue * 100; add(pr <= 20 ? 'ok' : pr <= 30 ? 'warn' : 'bad', 'المرتبات ' + fmtPct(pr) + ' من الإيراد', 'الهدف أقل من 20%.'); }
-  const cm = (c.revenue - c.cogs - c.grp.fulfil - c.grp.marketing) / c.revenue, fixed = c.payroll + c.grp.ops;
+  const cm = (c.revenue - c.courier - c.cogs - c.grp.fulfil - c.grp.marketing) / c.revenue, fixed = c.payroll + c.grp.ops;
   if (cm > 0 && fixed > 0) { const be = fixed / cm; add(c.revenue >= be ? 'ok' : 'bad', 'نقطة التعادل ' + plain(be) + ' ج.م', 'الإيراد اللي يغطي المرتبات والمصاريف الثابتة بهامش المساهمة الحالي (' + fmtPct(cm * 100) + ').'); }
   else if (cm <= 0) add('bad', 'مفيش نقطة تعادل بالأرقام دي', 'البضاعة والشحن والتسويق بياكلوا الإيراد كله (هامش المساهمة ' + fmtPct(cm * 100) + ')، فزيادة المبيعات لوحدها مش هتغطي المصاريف الثابتة. راجع السعر أو صرف الإعلانات.');
   return '<div class="card pad fin-checks"><div class="fh">' + ic('target') + ' <b>صحة البيزنس</b></div><ul>' + out.join('') + '</ul></div>';
@@ -336,7 +361,7 @@ function viewFinance(v) {
       fkpi('صافي المبيعات', finMoney(c.netSales), delta(c.netSales, p.netSales) + (c.orders ? ' <span>' + c.orders + ' أوردر · متوسط ' + plain(c.netSales / c.orders) + '</span>' : '')) +
       fkpi('مجمل الربح', finMoney(c.gp), (c.revenue ? 'هامش ' + fmtPct(c.gp / c.revenue * 100) + ' ' : '') + delta(c.gp, p.gp)) +
       fkpi('صافي الربح', finMoney(c.net), (c.revenue ? 'هامش ' + fmtPct(c.net / c.revenue * 100) + ' ' : '') + delta(c.net, p.net), c.net < 0 ? 'neg' : 'pos') +
-      fkpi('المصروفات الكلية', finMoney(c.cogs + c.opex), delta(c.cogs + c.opex, p.cogs + p.opex, false)) +
+      fkpi('المصروفات الكلية', finMoney(c.costs), delta(c.costs, p.costs, false) + ' <span>منها شحن ' + plain(c.courier + c.byCat.shipping) + '</span>') +
     '</div>' +
     (c.any || p.any ? '<div class="fin-grid">' + finTrend(f.period === 'm' ? f.ym : cur[cur.length - 1]) + finChecks(c) + channelMix(c) + '</div>' + plTable(c, p)
       : '<div class="empty fin-empty"><b>ابدأ القائمة المالية</b><p>مبيعات Shopify بتتسحب تلقائي. ضيف المبيعات التانية، والمصروفات من صفحة المصروفات، وجهّز المرتبات. القائمة بتتبني لوحدها.</p><div class="row wrap" style="justify-content:center"><button class="btn pri" id="plSales3">' + ic('bag') + ' مبيعات يدوي</button><button class="btn" data-go2="expenses">' + ic('wallet') + ' المصروفات</button><button class="btn" data-go2="payroll">' + ic('payroll') + ' المرتبات</button></div></div>');
